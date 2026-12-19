@@ -4,11 +4,19 @@
 
 ## 시작하기
 
-개발 환경 설치, 빌드 및 검증 명령은 [개발 운영 규칙](doc/development.md#빌드와-검증)을 참고한다. 현재는 프로젝트 하네스 구축 단계이며 제품 실행 파일은 아직 없다.
+개발 환경 설치, 빌드 및 검증 명령은 [개발 운영 규칙](doc/development.md#빌드와-검증)을 참고한다. 현재 D1에서는 `wu_expand` 명령줄 프로그램으로 다항식을 전개할 수 있다.
+
+Windows Debug 빌드 후 프로젝트 루트에서 실행하는 예시다.
+
+```powershell
+.\build\windows-debug\core\wu_expand.exe '(x+1)^2'
+# 1 + 2*x + x^2
+```
 
 ## 문서
 
 - [아키텍처 및 개발 범위](doc/architecture.md)
+- [초기 대수식 문법 및 전개 명세](doc/math-spec.md)
 - [PM 총괄 관리, 담당 및 작업 계획](doc/pm.md)
 - [개발 환경, 빌드, Git 및 문서 운영](doc/development.md)
 - [담당별 Codex 작업 및 보고 지침](AGENTS.md)

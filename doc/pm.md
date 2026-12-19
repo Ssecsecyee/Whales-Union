@@ -11,7 +11,7 @@ WU-00은 사용자의 의사결정을 반영해 개발 범위와 우선순위를
 | WU-00 · 총괄 관리 | 요구사항, 일정, 병렬 배정, 통합 검증 | README, AGENTS.md, doc/architecture.md, doc/pm.md |
 | WU-01 · 빌드 환경 | CMake, Docker, 패키지 관리, Git, CI, 외부 소스 작업 영역 | CMakeLists.txt, CMakePresets.json, cmake/, docker/, .github/, .githooks/, third_party/, doc/development.md |
 | WU-02 · 연산 코어 | SymEngine 통합, 연산 API, 자체 C++ 확장 | core/ |
-| WU-03 · 수학 알고리즘 | 전개 규칙, 중간 풀이, 수학적 동치성 | rules/ |
+| WU-03 · 수학 알고리즘 | 전개 규칙, 중간 풀이, 수학적 동치성 | rules/, doc/math-spec.md |
 | WU-04 · 품질 및 성능 검증 | 회귀 테스트, 정답 비교, 성능 및 메모리 검증 | tests/, benchmarks/ |
 
 UI와 AI는 후속 범위로 관리하고 착수할 때 담당 채팅을 구성한다. 로컬 Codex 채팅 조회 정보는 Git에서 제외된 `.wu/threads.json`을 사용한다.
@@ -33,18 +33,20 @@ UI와 AI는 후속 범위로 관리하고 착수할 때 담당 채팅을 구성�
 | Docker Linux 개발 이미지 및 스모크 빌드 | 완료 |
 | Windows 기본 빌드 하네스 | 완료 |
 | 담당별 첫 병렬 배정과 보고 수집 | 완료 |
-| D1 · SymEngine 통합 및 수식 전개 PoC | 착수 전 |
+| D1 · SymEngine 통합 및 수식 전개 PoC | 완료 |
+| Windows MSVC 및 Linux Docker 네이티브 빌드 | 검증 완료 |
+| 수식 전개·오류·출력 재입력 회귀 검증 | 두 환경에서 48개 사례 통과 |
 
-현재 복구 기준은 `checkpoint/d0-docker-orchestration`이다. 엔진 구현과 테스트 타깃은 D1 이후 추가한다.
+현재 복구 기준은 `checkpoint/d1-expansion-poc`이다. D1은 기본 다항식의 전개를 담당한다.
 
-## 다음 작업 배정 후보
+## 후속 작업 배정 후보
 
 | 작업 ID | 담당 | 할 일 | 선행 조건 | 상태 |
 |---|---|---|---|---|
-| D1-01 | WU-01 | SymEngine 원본 및 의존성 버전 선정, Linux·Windows 빌드 구성 | D0 | 대기 |
-| D1-02 | WU-03 | 초기 대수식 문법·전개 규칙·정의역 범위 제안 | D0 | 대기 |
-| D1-03 | WU-04 | 독립 정답 데이터와 테스트 합격 기준 구체화 | D1-02 및 코어 API 협의 | 대기 |
-| D1-04 | WU-02 | SymEngine 빌드 연결 및 전개 엔진 최소 API PoC | D1-01, 수식 범위 협의 | 대기 |
-| D1-05 | WU-00 | 구현·정확도 검증 결과 통합 및 복구 태그 | D1-01~04 | 대기 |
+| D2-01 | WU-01 | Windows·Linux CI 및 재현 가능한 의존성 설치 경로 구성 | D1 | 대기 |
+| D2-02 | WU-04 | 대표 수식의 연산 시간 및 최대 메모리 벤치마크 | D1 | 대기 |
+| D2-03 | WU-02, WU-03 | 단계별 전개에 필요한 규칙·중간 표현·오류 코드 명세 검토 | D1 | 대기 |
+
+성능 비교는 동일 하드웨어와 Release 구성에서 입력 크기·전개 항 수를 기록하고, 반복 호출의 중앙값과 95백분위 실행 시간 및 최대 메모리를 측정하는 방식으로 계획한다. 합격 수치는 최초 벤치마크 결과를 기준으로 확정한다.
 
 이 표는 현재 및 예정 작업을 관리하는 기준이다. 작업 이력은 Git 커밋과 담당 채팅의 보고에서 확인한다.

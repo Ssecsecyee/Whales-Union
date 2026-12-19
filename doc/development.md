@@ -2,7 +2,7 @@
 
 ## 빌드와 검증
 
-CMake 3.25 이상, Ninja, Git 및 C/C++ 컴파일러가 필요하다. CMake는 고정된 SymEngine 소스를 가져와 정적 라이브러리로 빌드한다. 실제 코어, 규칙 및 테스트 타깃은 담당 모듈을 구현할 때 추가된다.
+CMake 3.25 이상, Ninja, Git 및 C/C++ 컴파일러가 필요하다. CMake는 고정된 SymEngine 소스를 가져와 정적 라이브러리로 빌드하고 `wu_core`, `wu_expand`, `wu_expansion_tests` 타깃을 구성한다.
 
 | 환경 | 도구 |
 |---|---|
@@ -43,7 +43,7 @@ ctest --preset linux-debug
 
 최초 구성 시 CMake FetchContent가 고정 커밋의 SymEngine을 가져온다. 오프라인 빌드에는 검증된 동일 커밋의 기존 원본을 `-DFETCHCONTENT_SOURCE_DIR_SYMENGINE=<경로>`로 지정한다. 원본을 변경하지 않고 빌드 출력은 프로젝트 `build/`에 둔다.
 
-테스트 타깃 추가, Docker에서 실제 엔진의 테스트, GitHub CI 연동은 WU-01 및 WU-04가 실제 엔진 구현과 함께 완성한다.
+정확도 테스트는 `expansion.correctness` CTest 타깃으로 실행한다. GitHub CI 연동은 WU-01 및 WU-04의 후속 작업이다.
 
 외부 라이브러리의 원본 소스 조사, PoC 및 채택 절차는 [third_party 운영 규칙](../third_party/README.md)을 따른다.
 
@@ -64,13 +64,13 @@ docker run --rm --mount "type=bind,source=$($PWD.Path),target=/workspace" whales
 docker run --rm --network none --mount "type=bind,source=$($PWD.Path),target=/workspace" --mount "type=bind,source=$symengineSource,target=/symengine-source,readonly" whales-union-dev bash -c "cmake --preset linux-debug -DFETCHCONTENT_SOURCE_DIR_SYMENGINE=/symengine-source && cmake --build --preset linux-debug --parallel 2"
 ```
 
-실제 테스트 타깃이 추가되면 다음 명령으로 검증한다.
+빌드한 엔진의 정확도는 다음 명령으로 검증한다.
 
 ```powershell
 docker run --rm --mount "type=bind,source=$($PWD.Path),target=/workspace" whales-union-dev ctest --preset linux-debug
 ```
 
-테스트가 등록되기 전에는 CTest 명령이 실패한다.
+CTest는 등록된 회귀 검증에 실패하거나 테스트가 등록되어 있지 않으면 실패 상태를 반환한다.
 
 ## Git 운영
 
@@ -121,6 +121,7 @@ git config --local core.hooksPath .githooks
 |---|---|
 | `README.md` | 프로젝트 소개와 시작점, 기준 문서 링크 |
 | `doc/architecture.md` | 아키텍처, 확정 및 미확정 기술 결정, 제품 범위 |
+| `doc/math-spec.md` | 초기 수학 문법, 전개 규칙, 정답 및 오류 계약 |
 | `doc/pm.md` | PM 총괄 책임, 담당 영역, 작업 배정 및 현재 마일스톤 |
 | `doc/development.md` | 빌드, Git 및 문서 운영 방식 |
 | `AGENTS.md` | Codex 공통 작업 규칙, 협업 방식, 보고 양식 |
