@@ -6,6 +6,7 @@ RUN apt-get update \
         ca-certificates \
         cmake \
         git \
+        libboost1.83-dev \
         ninja-build \
     && rm -rf /var/lib/apt/lists/*
 
