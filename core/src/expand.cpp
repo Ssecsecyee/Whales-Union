@@ -12,6 +12,7 @@
 #include <cctype>
 #include <map>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace whales_union {
@@ -234,7 +235,18 @@ ExpansionResult expand_expression(const std::string& input)
         const auto expanded = SymEngine::expand(expression);
         reject_nonfinite(*expanded);
 
-        return {true, expanded->__str__(), {}};
+        const auto printed = expanded->__str__();
+        std::string output;
+        output.reserve(printed.size());
+        for (std::size_t pos = 0; pos < printed.size(); ++pos) {
+            if (printed[pos] == '*' && pos + 1 < printed.size() && printed[pos + 1] == '*') {
+                output += '^';
+                ++pos;
+            } else {
+                output += printed[pos];
+            }
+        }
+        return {true, std::move(output), {}};
     } catch (const std::exception& error) {
         return {false, {}, error.what()};
     }
