@@ -2,7 +2,7 @@
 
 ## 빌드와 검증
 
-CMake 3.25 이상, Ninja, Git 및 C/C++ 컴파일러가 필요하다. CMake는 고정된 SymEngine 소스를 가져와 정적 라이브러리로 빌드하고 `wu_core`, `wu_expand`, `wu_expansion_tests` 타깃을 구성한다.
+CMake 3.25 이상, Ninja, Git 및 C/C++ 컴파일러가 필요하다. CMake는 고정된 SymEngine 소스를 가져와 정적 라이브러리로 빌드하고 `wu_core`, `wu_rules`, CLI 및 회귀 테스트 타깃을 구성한다.
 
 | 환경 | 도구 |
 |---|---|
@@ -43,7 +43,7 @@ ctest --preset linux-debug
 
 최초 구성 시 CMake FetchContent가 고정 커밋의 SymEngine을 가져온다. 오프라인 빌드에는 검증된 동일 커밋의 기존 원본을 `-DFETCHCONTENT_SOURCE_DIR_SYMENGINE=<경로>`로 지정한다. 원본을 변경하지 않고 빌드 출력은 프로젝트 `build/`에 둔다.
 
-정확도 테스트는 `expansion.correctness` CTest 타깃으로 실행한다. GitHub CI 연동은 WU-01 및 WU-04의 후속 작업이다.
+정확도 테스트는 `expansion.correctness` 및 `like_terms.correctness` CTest 타깃으로 실행한다. GitHub CI 연동은 WU-01 및 WU-04의 후속 작업이다.
 
 외부 라이브러리의 원본 소스 조사, PoC 및 채택 절차는 [third_party 운영 규칙](../third_party/README.md)을 따른다.
 

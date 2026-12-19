@@ -50,3 +50,5 @@ Mathsteps는 `x/x`의 정의역 조건을 누락하고 잘못된 입력에 빈 �
 후속 구현은 Mathsteps의 분배, 거듭제곱 전개, 동류항 결합 및 분수 규칙부터 검토한다. 미분·적분은 별도 마일스톤에서 진행한다. 이 단계는 후보 검증이며 제품의 새 런타임 의존성 채택 및 규칙 포팅은 아직 진행 전이다.
 
 원본 체크아웃과 PoC 출력은 로컬 `third_party/workbench/`에 보관한다.
+
+다변수 동류항 처리의 보완 참고 자료로 [FLINT v3.4.0](https://github.com/flintlib/flint/tree/2b0788802abf62ec29d8e4a8f917993606e517e0)의 `src/fmpz_mpoly/combine_like_terms.c` 및 `src/fmpq_mpoly.h`를 확인했다. 동일 단항식의 지수 조합을 기준으로 계수를 합산하고 0항을 제거하는 알고리즘 개념을 활용한다. Mathsteps의 `lib/simplifyExpression/collectAndCombineSearch/` 규칙과 결합하되, FLINT 라이브러리는 제품 런타임 의존성에 추가하지 않는다.

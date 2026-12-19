@@ -4,13 +4,15 @@
 
 ## 시작하기
 
-개발 환경 설치, 빌드 및 검증 명령은 [개발 운영 규칙](doc/development.md#빌드와-검증)을 참고한다. 현재 D1에서는 `wu_expand` 명령줄 프로그램으로 다항식을 전개할 수 있다.
+개발 환경 설치, 빌드 및 검증 명령은 [개발 운영 규칙](doc/development.md#빌드와-검증)을 참고한다. `wu_expand`는 다항식을 전개하고, `wu_collect`는 이미 전개된 다항식의 동류항 정리 과정을 출력한다.
 
 Windows Debug 빌드 후 프로젝트 루트에서 실행하는 예시다.
 
 ```powershell
 .\build\windows-debug\core\wu_expand.exe '(x+1)^2'
 # 1 + 2*x + x^2
+.\build\windows-debug\rules\wu_collect.exe '3*x*y+2*y*x'
+# 3*x*y+2*y*x -> 3*x*y+2*x*y -> (3+2)*x*y -> 5*x*y
 ```
 
 ## 문서
