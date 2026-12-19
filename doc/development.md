@@ -2,35 +2,48 @@
 
 ## 빌드와 검증
 
-현재 CMake 하네스는 초기 프로젝트 골격이다. CMake 3.25 이상, Ninja 및 C++ 컴파일러가 필요하다. 실제 코어, 규칙 및 테스트 타깃은 담당 모듈을 구현할 때 추가된다.
+CMake 3.25 이상, Ninja, Git 및 C/C++ 컴파일러가 필요하다. CMake는 고정된 SymEngine 소스를 가져와 정적 라이브러리로 빌드한다. 실제 코어, 규칙 및 테스트 타깃은 담당 모듈을 구현할 때 추가된다.
 
 | 환경 | 도구 |
 |---|---|
 | Windows | Visual Studio의 MSVC x64/x86, CMake, Ninja, Windows SDK |
 | Linux | WSL2 또는 Docker, GCC/Clang, CMake, Ninja |
-| 패키지 | vcpkg 및 버전 고정. SymEngine 의존성 구성이 확정되면 명시 |
+| 패키지 | Boost 1.83.0 헤더, CMake 패키지 구성 또는 명시적 헤더 경로 |
 
-Windows에서는 x64 Native Tools Command Prompt 또는 동일한 MSVC 개발 환경에서 실행한다.
+### Windows 네이티브 빌드
+
+Windows에서는 x64 Native Tools Command Prompt 또는 동일한 MSVC 개발 환경에서 실행한다. [Boost 1.83.0 공식 배포본](https://archives.boost.io/release/1.83.0/source/)의 전체 헤더를 압축 해제한다. `boost_1_83_0.7z`의 SHA-256은 `22ee9dcf3f1fb58f585772f70c69113a4077b92adeac58b643b3543b78633a16`이다.
+
+아래 예시는 프로젝트 루트에서 PowerShell을 사용하며, `boost_1_83_0` 디렉터리가 `build/dependencies/`에 있다고 가정한다. 이미 준비된 헤더를 사용할 때는 `$boostInclude`를 `boost/version.hpp`를 포함하는 부모 디렉터리의 절대 경로로 지정한다.
 
 ```powershell
-cmake --preset windows-debug
-cmake --build --preset windows-debug
+$boostInclude = Join-Path $PWD.Path 'build/dependencies/boost_1_83_0'
+cmake --preset windows-debug "-DWU_BOOST_INCLUDE_DIR=$boostInclude"
+cmake --build --preset windows-debug --parallel 2
 ctest --preset windows-debug
 ```
 
-Linux에서는 다음을 실행한다.
+SymEngine은 Boost.Multiprecision과 Random의 헤더를 사용하므로 Boost 바이너리 빌드는 필요하지 않다. `WU_BOOST_INCLUDE_DIR`을 설정하면 CMake가 `boost/version.hpp`의 버전 번호 `108300`을 검사한다. 이미 설치된 정식 Boost CMake 패키지를 사용하려면 해당 옵션 대신 `-DCMAKE_PREFIX_PATH=<Boost 설치 경로>`를 설정한다. vcpkg의 `2023.10.19` 기준 커밋 `8eb57355a4ffb410a2e94c07b4dca2dffbee8e50`에도 Boost 1.83.0 `boost-multiprecision` 포트가 있다. 이 버전의 vcpkg는 이전 FindBoost 연동을 사용하므로 설치된 `include/`를 명시적 헤더 경로로 전달할 수 있다.
+
+### WSL2/Linux 네이티브 빌드
+
+Ubuntu 24.04에서는 `sudo apt-get install build-essential cmake ninja-build git libboost1.83-dev`로 필요한 도구와 Boost 헤더를 설치한다. Linux에서는 다음을 실행한다.
 
 ```bash
 cmake --preset linux-debug
-cmake --build --preset linux-debug
+cmake --build --preset linux-debug --parallel 2
 ctest --preset linux-debug
 ```
 
-릴리스 구성은 각각 `windows-release`, `linux-release`에 정의한다. 테스트 프리셋은 등록된 테스트가 없으면 실패하도록 설정한다. 초기 골격에서 빌드 성공은 제품 기능의 구현을 증명하지 않는다.
+릴리스 구성은 각각 `windows-release`, `linux-release`에 정의한다. 테스트 프리셋은 등록된 테스트가 없으면 실패하도록 설정한다. 라이브러리 빌드와 실제 제품 테스트는 별도로 검증한다.
 
 빌드 생성물은 `build/` 아래에서 관리한다. CMake 빌드 규칙은 `CMakeLists.txt`와 `CMakePresets.json`을 단일 기준으로 사용한다. 개발 환경마다 다른 로컬 경로는 `CMakeUserPresets.json`을 사용한다.
 
-테스트 타깃 및 의존성 추가, Docker에서 실제 엔진의 테스트, GitHub CI 연동은 WU-01 및 WU-04가 실제 엔진 구현과 함께 완성한다.
+`cmake/WhalesUnionSymEngine.cmake`는 코어 등록 전에 `wu_symengine` 인터페이스 타깃을 제공한다. 코어는 `target_link_libraries(<core-target> PRIVATE wu_symengine)`으로 연결한다. 공개 헤더가 SymEngine 타입을 노출하면 연결 범위를 `PUBLIC`으로 설정한다. `wu_symengine`은 실제 정적 라이브러리와 일반·생성 헤더, Boost 헤더 경로를 전달한다.
+
+최초 구성 시 CMake FetchContent가 고정 커밋의 SymEngine을 가져온다. 오프라인 빌드에는 검증된 동일 커밋의 기존 원본을 `-DFETCHCONTENT_SOURCE_DIR_SYMENGINE=<경로>`로 지정한다. 원본을 변경하지 않고 빌드 출력은 프로젝트 `build/`에 둔다.
+
+테스트 타깃 추가, Docker에서 실제 엔진의 테스트, GitHub CI 연동은 WU-01 및 WU-04가 실제 엔진 구현과 함께 완성한다.
 
 외부 라이브러리의 원본 소스 조사, PoC 및 채택 절차는 [third_party 운영 규칙](../third_party/README.md)을 따른다.
 
@@ -40,18 +53,24 @@ Docker Desktop을 Linux 컨테이너 모드로 실행한다. 프로젝트 또는
 
 ```powershell
 docker build --tag whales-union-dev docker
-docker run --rm --mount "type=bind,source=$($PWD.Path),target=/workspace" whales-union-dev bash -c "cmake --preset linux-debug && cmake --build --preset linux-debug"
+docker run --rm --mount "type=bind,source=$($PWD.Path),target=/workspace" whales-union-dev bash -c "cmake --preset linux-debug && cmake --build --preset linux-debug --parallel 2"
 ```
 
-개발 이미지는 Ubuntu 24.04 LTS와 GCC, CMake, Ninja, Git을 사용한다. 이미지 빌드에는 최초 이미지 및 패키지 다운로드를 위한 인터넷 연결이 필요하다. `docker/`만 이미지의 빌드 컨텍스트로 사용하며, 실행 시 프로젝트를 `/workspace`에 마운트한다. 빌드 결과는 호스트의 `build/linux-debug/`에 저장된다. 동일 Worktree에서 WSL2와 Docker를 전환할 때는 `cmake --preset linux-debug --fresh`로 CMake 캐시를 다시 생성한다.
+개발 이미지는 Ubuntu 24.04 LTS와 GCC, CMake, Ninja, Git, Boost 1.83.0 헤더를 사용한다. 이미지 빌드에는 최초 이미지 및 패키지 다운로드를 위한 인터넷 연결이 필요하다. `docker/`만 이미지의 빌드 컨텍스트로 사용하며, 실행 시 프로젝트를 `/workspace`에 마운트한다. 빌드 결과는 호스트의 `build/linux-debug/`에 저장된다. 동일 Worktree에서 WSL2와 Docker를 전환할 때는 `cmake --preset linux-debug --fresh`로 CMake 캐시를 다시 생성한다.
 
-위 명령은 초기 골격의 CMake 구성과 빌드 경로를 확인하는 스모크 검증이다. 실제 테스트 타깃이 추가되면 다음 명령으로 검증한다.
+위 명령으로 CMake 구성과 네이티브 라이브러리 빌드를 검증한다. 기존 SymEngine 원본을 사용하려면 다음과 같이 경로를 지정한다. `$symengineSource`는 채택한 커밋으로 체크아웃된 원본의 절대 경로다. 앞서 다운로드된 소스를 다시 가져오도록 전환할 때는 `-U FETCHCONTENT_SOURCE_DIR_SYMENGINE` 옵션을 구성 명령에 전달한다.
+
+```powershell
+docker run --rm --network none --mount "type=bind,source=$($PWD.Path),target=/workspace" --mount "type=bind,source=$symengineSource,target=/symengine-source,readonly" whales-union-dev bash -c "cmake --preset linux-debug -DFETCHCONTENT_SOURCE_DIR_SYMENGINE=/symengine-source && cmake --build --preset linux-debug --parallel 2"
+```
+
+실제 테스트 타깃이 추가되면 다음 명령으로 검증한다.
 
 ```powershell
 docker run --rm --mount "type=bind,source=$($PWD.Path),target=/workspace" whales-union-dev ctest --preset linux-debug
 ```
 
-현재는 등록된 테스트가 없으므로 CTest 명령은 실패한다.
+테스트가 등록되기 전에는 CTest 명령이 실패한다.
 
 ## Git 운영
 
