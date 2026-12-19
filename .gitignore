@@ -31,6 +31,10 @@ compile_commands.json
 /vcpkg/
 /vcpkg_installed/
 
+# Temporary upstream source checkouts and external-library PoCs
+/third_party/workbench/*
+!/third_party/workbench/.gitkeep
+
 # Developer-specific IDE, Codex and operating system files
 /.vs/
 /.wu/

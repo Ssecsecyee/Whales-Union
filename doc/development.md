@@ -32,6 +32,8 @@ ctest --preset linux-debug
 
 테스트 타깃 및 의존성 추가, Docker 이미지를 통한 재현 가능한 검증, GitHub CI 연동은 WU-01 및 WU-04가 실제 엔진 구현과 함께 완성한다.
 
+외부 라이브러리의 원본 소스 조사, PoC 및 채택 절차는 [third_party 운영 규칙](../third_party/README.md)을 따른다.
+
 ## Git 운영
 
 | 브랜치 | 용도 |

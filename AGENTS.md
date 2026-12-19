@@ -7,7 +7,7 @@
 | 담당 | 책임 | 코드 및 설정 소유 영역 |
 |---|---|---|
 | WU-00 · 총괄 관리 | 요구사항, 일정, 작업 배정, 병렬 실행, 통합 검증 | README, AGENTS.md, doc/architecture.md |
-| WU-01 · 빌드 환경 | CMake, Docker, 패키지 관리, Git, CI | CMakeLists.txt, CMakePresets.json, cmake/, docker/, .github/, .githooks/, doc/development.md |
+| WU-01 · 빌드 환경 | CMake, Docker, 패키지 관리, Git, CI, 외부 소스 작업 영역 | CMakeLists.txt, CMakePresets.json, cmake/, docker/, .github/, .githooks/, third_party/, doc/development.md |
 | WU-02 · 연산 코어 | SymEngine 통합, 연산 API, 자체 C++ 확장 | core/ |
 | WU-03 · 수학 알고리즘 | 전개 규칙, 중간 풀이, 수학적 동치성 | rules/ |
 | WU-04 · 품질 및 성능 검증 | 회귀 테스트, 정답 비교, 성능 및 메모리 검증 | tests/, benchmarks/ |
