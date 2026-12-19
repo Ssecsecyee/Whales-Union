@@ -5,6 +5,7 @@
 
 #include <exception>
 #include <iostream>
+#include <string>
 
 namespace {
 
@@ -35,16 +36,51 @@ const ExpansionCase expansion_cases[] = {
     {"2x+3x", "5*x"},
     {"2(x+1)", "2*x+2"},
     {"(x+1)(x-1)", "x^2-1"},
+
+    // Representative specification cases and operator precedence.
+    {"-3*(2*x-5)", "-6*x+15"},
+    {"(x+y)(x-y)", "x^2-y^2"},
+    {"(x/2+1/3)*(x-1/2)", "x^2/2+x/12-1/6"},
+    {"3*x^2+2x-5*x^2+7*x-4", "-2*x^2+9*x-4"},
+    {"(x+2)^2-(x^2+4*x+4)", "0"},
+    {"-x^2", "-1*x^2"},
+    {"(-x)^2", "x^2"},
+    {"8/4/2", "1"},
+    {"2^3^2", "512"},
+    {"-x^2+(-x)^2+8/4/2", "1"},
+    {"1/2x", "x/2"},
+    {"x/(1+2)", "x/3"},
+    {"x(y+1)", "x*y+x"},
+    {"(x+1)y", "x*y+y"},
+    {"(xy+1)^2", "xy^2+2*xy+1"},
+    {"alpha*(x+1)", "alpha*x+alpha"},
 };
 
-const char* invalid_cases[] = {
-    "",
-    "x+",
-    "(x+1",
-    "x+1)",
-    "1/0",
-    "x/0",
-    "1/(2-2)",
+struct ErrorCase {
+    const char* input;
+    const char* error_kind;
+    const char* diagnostic_fragment;
+};
+
+const ErrorCase invalid_cases[] = {
+    {"", "syntax error", "Expression is empty"},
+    {" ", "syntax error", "Expression is empty"},
+    {"x+", "syntax error", "syntax error"},
+    {"(x+1", "syntax error", "syntax error"},
+    {"x+1)", "syntax error", "syntax error"},
+    {"2*(x+", "syntax error", "syntax error"},
+    {"1/0", "division by zero", "Division by zero"},
+    {"x/0", "division by zero", "Division by zero"},
+    {"1/(2-2)", "division by zero", "Division by zero"},
+
+    // Reject unsupported domains before CAS simplification loses information.
+    {"1/x", "unsupported variable denominator", "Variable denominators"},
+    {"x/x", "unsupported variable denominator", "Variable denominators"},
+    {"(x^2-1)/(x-1)", "unsupported variable denominator", "Variable denominators"},
+    {"x^-1", "unsupported exponent", "nonnegative integer"},
+    {"x^(1/2)", "unsupported exponent", "nonnegative integer"},
+    {"x^y", "unsupported exponent", "Variable exponents"},
+    {"0^0", "unsupported zero to the zero power", "Zero to the power of zero"},
 };
 
 bool check_expansion(const ExpansionCase& test)
@@ -76,19 +112,28 @@ bool check_expansion(const ExpansionCase& test)
     }
 }
 
-bool check_error(const char* input)
+bool check_error(const ErrorCase& test)
 {
     try {
-        const auto result = whales_union::expand_expression(input);
-        if (result.ok || result.error.empty()) {
-            std::cerr << "Expected a reported error for [" << input
+        const auto result = whales_union::expand_expression(test.input);
+        if (result.ok || !result.expression.empty() || result.error.empty()) {
+            std::cerr << "Expected " << test.error_kind << " for [" << test.input
                       << "], got expression [" << result.expression
                       << "] and error [" << result.error << "]\n";
             return false;
         }
+
+        // The current API exposes diagnostic text rather than an error code.
+        // Match diagnostic fragments from the core or parser, pending error codes.
+        if (result.error.find(test.diagnostic_fragment) == std::string::npos) {
+            std::cerr << "Wrong diagnostic for [" << test.input << "]\n"
+                      << "  expected: " << test.error_kind << '\n'
+                      << "  actual:   " << result.error << '\n';
+            return false;
+        }
         return true;
     } catch (const std::exception& error) {
-        std::cerr << "Error escaped the expansion API for [" << input
+        std::cerr << "Error escaped the expansion API for [" << test.input
                   << "]: " << error.what() << '\n';
         return false;
     }
@@ -108,8 +153,8 @@ int main()
             ++failed;
         }
     }
-    for (const auto* input : invalid_cases) {
-        if (check_error(input)) {
+    for (const auto& test : invalid_cases) {
+        if (check_error(test)) {
             ++passed;
         } else {
             ++failed;
