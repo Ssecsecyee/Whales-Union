@@ -102,8 +102,9 @@ git config --local core.hooksPath .githooks
 |---|---|
 | `README.md` | 프로젝트 소개와 시작점, 기준 문서 링크 |
 | `doc/architecture.md` | 아키텍처, 확정 및 미확정 기술 결정, 제품 범위 |
+| `doc/pm.md` | PM 총괄 책임, 담당 영역, 작업 배정 및 현재 마일스톤 |
 | `doc/development.md` | 빌드, Git 및 문서 운영 방식 |
-| `AGENTS.md` | 작업 담당, 협업 방식, 보고 양식 |
+| `AGENTS.md` | Codex 공통 작업 규칙, 협업 방식, 보고 양식 |
 
 새 파일 생성 전에 기존 파일과 담당 영역을 검색한다. 기존 문서에 해당 주제가 있으면 해당 문서를 갱신하고 필요한 곳에 링크한다. 문서 개정본, 날짜별 스냅숏이나 동일 내용의 사본을 만들 필요가 없다.
 

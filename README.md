@@ -9,6 +9,7 @@
 ## 문서
 
 - [아키텍처 및 개발 범위](doc/architecture.md)
+- [PM 총괄 관리, 담당 및 작업 계획](doc/pm.md)
 - [개발 환경, 빌드, Git 및 문서 운영](doc/development.md)
 - [담당별 Codex 작업 및 보고 지침](AGENTS.md)
 
