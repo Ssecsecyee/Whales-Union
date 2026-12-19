@@ -1,0 +1,15 @@
+#!/bin/sh
+
+subject=$(head -n 1 "$1")
+
+case "$subject" in
+    'Merge '*|'Revert "'*) exit 0 ;;
+esac
+
+if printf '%s\n' "$subject" | grep -Eq '^(feat|fix|refactor|perf|test|docs|build|ci|chore|revert)(\([[:alnum:]_-]+\))?: [^[:space:]].*$'; then
+    exit 0
+fi
+
+printf '%s\n' 'Commit message format: type(scope): description' >&2
+printf '%s\n' 'Example: feat(core): implement polynomial expansion' >&2
+exit 1

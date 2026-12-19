@@ -1,0 +1,11 @@
+/build/
+/out/
+/CMakeUserPresets.json
+/.vs/
+/.wu/
+/.venv/
+__pycache__/
+*.pyc
+.env
+.env.local
+*.user
