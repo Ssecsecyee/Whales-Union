@@ -104,6 +104,22 @@ bool check_expansion(const ExpansionCase& test)
                       << "  actual:   " << result.expression << '\n';
             return false;
         }
+        // The printed expression must itself be valid expansion input.
+        const auto roundtrip = whales_union::expand_expression(result.expression);
+        if (!roundtrip.ok || roundtrip.expression.empty() || !roundtrip.error.empty()) {
+            std::cerr << "Round-trip failed for [" << test.input << "]\n"
+                      << "  input: " << result.expression << '\n'
+                      << "  error: " << roundtrip.error << '\n';
+            return false;
+        }
+
+        const auto roundtrip_actual = SymEngine::parse(roundtrip.expression);
+        if (!SymEngine::eq(*roundtrip_actual, *expected)) {
+            std::cerr << "Wrong round-trip expansion for [" << test.input << "]\n"
+                      << "  expected: " << test.expected << '\n'
+                      << "  actual:   " << roundtrip.expression << '\n';
+            return false;
+        }
         return true;
     } catch (const std::exception& error) {
         std::cerr << "Exception for [" << test.input
