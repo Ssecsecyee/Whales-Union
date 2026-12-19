@@ -30,9 +30,28 @@ ctest --preset linux-debug
 
 빌드 생성물은 `build/` 아래에서 관리한다. CMake 빌드 규칙은 `CMakeLists.txt`와 `CMakePresets.json`을 단일 기준으로 사용한다. 개발 환경마다 다른 로컬 경로는 `CMakeUserPresets.json`을 사용한다.
 
-테스트 타깃 및 의존성 추가, Docker 이미지를 통한 재현 가능한 검증, GitHub CI 연동은 WU-01 및 WU-04가 실제 엔진 구현과 함께 완성한다.
+테스트 타깃 및 의존성 추가, Docker에서 실제 엔진의 테스트, GitHub CI 연동은 WU-01 및 WU-04가 실제 엔진 구현과 함께 완성한다.
 
 외부 라이브러리의 원본 소스 조사, PoC 및 채택 절차는 [third_party 운영 규칙](../third_party/README.md)을 따른다.
+
+### Docker 기반 Linux 개발 (Windows)
+
+Docker Desktop을 Linux 컨테이너 모드로 실행한다. 프로젝트 또는 작업 Worktree의 루트에서 PowerShell로 다음 명령을 실행한다.
+
+```powershell
+docker build --tag whales-union-dev docker
+docker run --rm --mount "type=bind,source=$($PWD.Path),target=/workspace" whales-union-dev bash -c "cmake --preset linux-debug && cmake --build --preset linux-debug"
+```
+
+개발 이미지는 Ubuntu 24.04 LTS와 GCC, CMake, Ninja, Git을 사용한다. 이미지 빌드에는 최초 이미지 및 패키지 다운로드를 위한 인터넷 연결이 필요하다. `docker/`만 이미지의 빌드 컨텍스트로 사용하며, 실행 시 프로젝트를 `/workspace`에 마운트한다. 빌드 결과는 호스트의 `build/linux-debug/`에 저장된다. 동일 Worktree에서 WSL2와 Docker를 전환할 때는 `cmake --preset linux-debug --fresh`로 CMake 캐시를 다시 생성한다.
+
+위 명령은 초기 골격의 CMake 구성과 빌드 경로를 확인하는 스모크 검증이다. 실제 테스트 타깃이 추가되면 다음 명령으로 검증한다.
+
+```powershell
+docker run --rm --mount "type=bind,source=$($PWD.Path),target=/workspace" whales-union-dev ctest --preset linux-debug
+```
+
+현재는 등록된 테스트가 없으므로 CTest 명령은 실패한다.
 
 ## Git 운영
 
