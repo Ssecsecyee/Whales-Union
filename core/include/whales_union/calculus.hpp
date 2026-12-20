@@ -26,4 +26,24 @@ bool equivalent_calculus_expressions(const std::string& left, const std::string&
 bool verify_antiderivative(const std::string& integrand, const std::string& primitive,
                            const std::string& variable = "x");
 
+struct CalculusIntervalResult {
+    bool ok;
+    std::string error;
+    std::string lower;
+    std::string upper;
+};
+
+// Proves that the original expression is continuous on the closed interval.
+// Finite exact constant bounds are returned in the caller's original order.
+CalculusIntervalResult validate_calculus_interval(const std::string& input,
+                                                   const std::string& lower,
+                                                   const std::string& upper,
+                                                   const std::string& variable = "x");
+
+// Evaluates at an exact finite constant after checking the original AST's
+// real domain; successful results have no unresolved domain conditions.
+CalculusExpressionResult evaluate_calculus_expression_at(const std::string& input,
+                                                          const std::string& value,
+                                                          const std::string& variable = "x");
+
 } // namespace whales_union
