@@ -10,6 +10,7 @@
 #include <symengine/rational.h>
 #include <symengine/symbol.h>
 
+#include <algorithm>
 #include <cctype>
 #include <map>
 #include <stdexcept>
@@ -41,6 +42,11 @@ bool is_atom(const std::string& token)
 
 Tokens detail::normalize_expression_tokens(const std::string& input)
 {
+    return normalize_expression_tokens(input, {});
+}
+
+Tokens detail::normalize_expression_tokens(const std::string& input, const Tokens& functions)
+{
     Tokens tokens;
     for (std::size_t pos = 0; pos < input.size();) {
         const char ch = input[pos];
@@ -71,7 +77,9 @@ Tokens detail::normalize_expression_tokens(const std::string& input)
             }
             const bool ends_operand = is_atom(previous) || previous == ")";
             const bool starts_operand = is_atom(token) || token == "(";
-            if (ends_operand && starts_operand) {
+            const bool function_call = token == "(" &&
+                std::find(functions.begin(), functions.end(), previous) != functions.end();
+            if (ends_operand && starts_operand && !function_call) {
                 const bool allows_implicit_multiplication =
                     ((is_digit(previous.front()) || previous == ")") &&
                      (is_letter(ch) || token == "(")) ||
