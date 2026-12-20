@@ -58,11 +58,23 @@ inline bool has_condition(const std::vector<std::string>& actual,
 
 inline bool check_conditions(const std::vector<std::string>& actual,
                              const std::vector<Condition>& expected,
-                             const char* input, const char* variable)
+                             const char* input, const char* variable,
+                             const std::vector<Condition>& allowed_tautologies = {})
 {
-    if (expected.empty() && !actual.empty()) {
-        std::cerr << "Unexpected domain restrictions for [" << input << "]\n";
-        return false;
+    if (expected.empty()) {
+        for (const auto& reported : actual) {
+            bool allowed = false;
+            for (const auto& condition : allowed_tautologies) {
+                if (has_condition({reported}, condition, variable)) {
+                    allowed = true;
+                    break;
+                }
+            }
+            if (!allowed) {
+                std::cerr << "Unexpected domain restriction for [" << input << "]: " << reported << '\n';
+                return false;
+            }
+        }
     }
     for (const auto& condition : expected) {
         if (!has_condition(actual, condition, variable)) {
@@ -95,6 +107,8 @@ inline const InvalidCase invalid_math_cases[] = {
     {"log(0)"}, {"log(-1)"}, {"sqrt(-1)"}, {"(-1)^(1/2)"},
     {"tan(pi/2)"}, {"log(abs(0))"}, {"2.5*x"}, {"abs(x)"},
     {"x=1"}, {"x^"}, {"x", "2x"},
+    {"asin(2)"}, {"acos(-2)"}, {"asin(3/2)"}, {"acos(-3/2)"},
+    {"atan()"}, {"asin x"}, {"asin(y-y+x)"},
 };
 
 } // namespace calculus_test

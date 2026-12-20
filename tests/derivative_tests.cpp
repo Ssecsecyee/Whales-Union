@@ -15,6 +15,7 @@ struct DerivativeCase {
     std::vector<Condition> conditions;
     const char* required_rule;
     const char* variable = "x";
+    std::vector<Condition> allowed_result_tautologies = {};
 };
 
 const DerivativeCase cases[] = {
@@ -41,6 +42,17 @@ const DerivativeCase cases[] = {
     {"(-x)^2", "2*x", {}, "DIFF_POWER"},
     {"2^3^2", "0", {}, "DIFF_CONSTANT"},
     {"t^3+sin(t)", "3*t^2+cos(t)", {}, "DIFF_SUM", "t"},
+    {"asin(x)", "1/sqrt(1-x^2)", {{"1-x^2", ">"}}, "DIFF_CHAIN"},
+    {"acos(x)", "-1/sqrt(1-x^2)", {{"1-x^2", ">"}}, "DIFF_CHAIN"},
+    {"atan(x)", "1/(1+x^2)", {}, "DIFF_CHAIN", "x", {{"1+x^2", "!="}}},
+    {"asin(x/2)", "1/(2*sqrt(1-x^2/4))", {{"1-x^2/4", ">"}}, "DIFF_CHAIN"},
+    {"acos(2*x-1)", "-2/sqrt(1-(2*x-1)^2)", {{"1-(2*x-1)^2", ">"}}, "DIFF_CHAIN"},
+    {"atan(3*x+1)", "3/(1+(3*x+1)^2)", {}, "DIFF_CHAIN", "x", {{"1+(3*x+1)^2", "!="}}},
+    {"asin(1)", "0", {}, "DIFF_CONSTANT"},
+    {"acos(-1)", "0", {}, "DIFF_CONSTANT"},
+    {"arcsin(x)", "1/sqrt(1-x^2)", {{"1-x^2", ">"}}, "DIFF_CHAIN"},
+    {"arccos(x/2)", "-1/(2*sqrt(1-x^2/4))", {{"1-x^2/4", ">"}}, "DIFF_CHAIN"},
+    {"arctan(2*x)", "2/(1+4*x^2)", {}, "DIFF_CHAIN", "x", {{"1+4*x^2", "!="}}},
 };
 
 bool check_derivative(const DerivativeCase& test)
@@ -70,7 +82,8 @@ bool check_derivative(const DerivativeCase& test)
         }
         if (!calculus_test::check_conditions(normalized.conditions, test.conditions, test.input, test.variable) ||
             !calculus_test::check_conditions(direct.conditions, test.conditions, test.input, test.variable) ||
-            !calculus_test::check_conditions(result.conditions, test.conditions, test.input, test.variable)) {
+            !calculus_test::check_conditions(result.conditions, test.conditions, test.input, test.variable,
+                                             test.allowed_result_tautologies)) {
             return false;
         }
 
