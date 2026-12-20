@@ -10,7 +10,8 @@ enum class CalculusNodeKind {
 };
 
 // Leaves have a textual value; function nodes use the canonical function name
-// (ln becomes log). Operators have two children, except negate which has one.
+// (ln becomes log; arcsin/arccos/arctan become asin/acos/atan). Operators have
+// two children, except negate which has one.
 // The tree preserves source operations and their order, without CAS evaluation.
 struct CalculusNode {
     CalculusNodeKind kind;

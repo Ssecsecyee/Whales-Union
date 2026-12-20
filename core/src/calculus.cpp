@@ -30,7 +30,8 @@ using Kind = detail::CalculusNodeKind;
 using Expr = SymEngine::RCP<const SymEngine::Basic>;
 using Tokens = std::vector<std::string>;
 
-const Tokens function_names{"sin", "cos", "tan", "exp", "log", "ln", "sqrt", "abs"};
+const Tokens function_names{"sin", "cos", "tan", "exp", "log", "ln", "sqrt", "abs",
+                            "asin", "acos", "atan", "arcsin", "arccos", "arctan"};
 
 bool is_letter(char ch)
 {
@@ -40,6 +41,13 @@ bool is_letter(char ch)
 bool is_function(const std::string& name)
 {
     return std::find(function_names.begin(), function_names.end(), name) != function_names.end();
+}
+
+std::string canonical_function(std::string name)
+{
+    if (name == "ln") return "log";
+    if (name == "arcsin" || name == "arccos" || name == "arctan") return "a" + name.substr(3);
+    return name;
 }
 
 bool is_constant(const std::string& name)
@@ -165,7 +173,7 @@ private:
             require("(");
             auto argument = sum();
             require(")");
-            return unary_node(Kind::function, token == "ln" ? "log" : std::move(token), std::move(argument));
+            return unary_node(Kind::function, canonical_function(std::move(token)), std::move(argument));
         }
         throw std::invalid_argument("Unsupported operand: " + token);
     }
@@ -341,6 +349,18 @@ Expr evaluate(const Node& node, std::vector<std::string>& conditions, bool rewri
     if (node.kind == Kind::function) {
         if (node.value == "sin") return sin(left);
         if (node.value == "cos") return cos(left);
+        if (node.value == "atan") return atan(left);
+        if (node.value == "asin" || node.value == "acos") {
+            const auto radicand = sub(one, pow(left, integer(2)));
+            const auto bounds = constant_bounds(left);
+            if (bounds && (bounds->lower > 1 || bounds->upper < -1)) {
+                throw std::domain_error("Inverse trigonometric argument outside [-1, 1]");
+            }
+            if (!eq(*left, *one) && !eq(*left, *minus_one)) {
+                require_domain(radicand, "1-(" + render(left_node) + ")^2", true, conditions);
+            }
+            return node.value == "asin" ? asin(left) : acos(left);
+        }
         if (node.value == "exp") {
             if (left_node.kind == Kind::function && left_node.value == "log" &&
                 !(left_node.children.at(0).kind == Kind::function && left_node.children.at(0).value == "abs")) {
