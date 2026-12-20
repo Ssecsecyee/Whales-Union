@@ -47,7 +47,7 @@ SymEngine을 정적 라이브러리로 구성하고 `INTEGER_CLASS=boostmp`를 �
 
 Mathsteps는 `x/x`의 정의역 조건을 누락하고 잘못된 입력에 빈 단계 배열을 반환한다. `1/2x`도 D1의 명시적 의미와 단계 결과를 교차 확인할 수 없었으며, 일부 다변수 결과는 동류항 정리가 완료되지 않았다. 따라서 C++ 코어의 문법·정의역 검증 및 최종 정규화는 유지한다.
 
-후속 구현은 Mathsteps의 분배, 거듭제곱 전개, 동류항 결합 및 분수 규칙부터 검토한다. 미분·적분은 별도 마일스톤에서 진행한다. 이 단계는 후보 검증이며 제품의 새 런타임 의존성 채택 및 규칙 포팅은 아직 진행 전이다.
+1차 PoC는 후보 검증을 위한 것이었다. D2 대수 규칙 구현은 Mathsteps의 분배, 거듭제곱 전개 및 동류항 결합 구조를 참고했다. D3 미적분 구현은 SymPy Gamma의 `app/logic/diffsteps.py`, `app/logic/intsteps.py`와 `manualintegrate`의 규칙 트리 사례를 참고하여 C++ 규칙을 구성했다. Rubi는 고난도 적분 확장 시 참고할 후보로 관리한다. 런타임 연산과 검증은 기존 SymEngine 및 Boost 구성으로 수행한다.
 
 원본 체크아웃과 PoC 출력은 로컬 `third_party/workbench/`에 보관한다.
 
