@@ -30,7 +30,7 @@
 
 namespace {
 
-enum class Operation { expand, collect, steps, factor, equation, derivative, integral };
+enum class Operation { expand, collect, steps, factor, equation, derivative, integral, definite_integral };
 
 struct BenchmarkCase {
     const char* name;
@@ -39,6 +39,8 @@ struct BenchmarkCase {
     const char* size_metric;
     unsigned size;
     std::size_t iterations;
+    const char* lower = "";
+    const char* upper = "";
 };
 
 const BenchmarkCase cases[] = {
@@ -60,6 +62,13 @@ const BenchmarkCase cases[] = {
     {"integral_substitution", Operation::integral, "2*x*cos(x^2)", "expression_nodes", 8, 50},
     {"integral_parts", Operation::integral, "x*exp(x)", "expression_nodes", 4, 50},
     {"integral_partial_fractions", Operation::integral, "1/(x^2-1)", "expression_nodes", 7, 30},
+    {"derivative_arcsin", Operation::derivative, "asin(x/2)", "expression_nodes", 4, 100},
+    {"derivative_arctan", Operation::derivative, "atan(3*x+1)", "expression_nodes", 6, 100},
+    {"integral_arctan", Operation::integral, "1/(x^2+2*x+2)", "expression_nodes", 11, 50},
+    {"integral_repeated_parts", Operation::integral, "x^2*exp(x)", "expression_nodes", 6, 30},
+    {"integral_trig_power", Operation::integral, "sin(x)^3", "expression_nodes", 4, 50},
+    {"definite_sine", Operation::definite_integral, "sin(x)", "integrand_nodes", 2, 50, "0", "pi"},
+    {"definite_arctan", Operation::definite_integral, "1/(1+x^2)", "integrand_nodes", 7, 30, "-1", "1"},
 };
 
 const char* operation_name(Operation op)
@@ -72,8 +81,23 @@ const char* operation_name(Operation op)
     case Operation::equation: return "equation";
     case Operation::derivative: return "derivative";
     case Operation::integral: return "integral";
+    case Operation::definite_integral: return "definite_integral";
     }
     return "unknown";
+}
+
+std::string displayed_input(const BenchmarkCase& entry)
+{
+    if (entry.operation == Operation::definite_integral) {
+        return entry.input + " [" + entry.lower + ", " + entry.upper + "]";
+    }
+    return entry.input;
+}
+
+std::size_t input_bytes(const BenchmarkCase& entry)
+{
+    return entry.input.size() + std::string_view(entry.lower).size() +
+           std::string_view(entry.upper).size();
 }
 
 template <class Result>
@@ -101,6 +125,8 @@ bool run_case(const BenchmarkCase& entry, std::string& error)
         return successful(whales_union::differentiate_with_steps(entry.input), error);
     case Operation::integral:
         return successful(whales_union::integrate_with_steps(entry.input), error);
+    case Operation::definite_integral:
+        return successful(whales_union::integrate_definite(entry.input, entry.lower, entry.upper), error);
     case Operation::equation: {
         const auto result = whales_union::solve_equation(entry.input);
         if (result.status == whales_union::EquationStatus::solved &&
@@ -183,7 +209,7 @@ bool benchmark(const BenchmarkCase& entry, std::size_t iterations)
     }
 
     std::cout << entry.name << '\t' << operation_name(entry.operation) << '\t'
-              << entry.input << '\t' << entry.input.size() << '\t'
+              << displayed_input(entry) << '\t' << input_bytes(entry) << '\t'
               << entry.size_metric << '\t' << entry.size << '\t'
               << iterations << '\t' << std::fixed << std::setprecision(3)
               << median << '\t' << p95 << '\t' << *peak << '\n';
@@ -221,7 +247,7 @@ int run(int argc, char** argv)
         if (argument == "--list" && argc == 2) {
             for (const auto& entry : cases) {
                 std::cout << entry.name << '\t' << operation_name(entry.operation)
-                          << '\t' << entry.input << '\n';
+                          << '\t' << displayed_input(entry) << '\n';
             }
             return 0;
         }
