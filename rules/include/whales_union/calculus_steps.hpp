@@ -26,4 +26,19 @@ struct CalculusStepsResult {
 CalculusStepsResult differentiate_with_steps(const std::string& input, const std::string& variable = "x");
 CalculusStepsResult integrate_with_steps(const std::string& input, const std::string& variable = "x");
 
+struct DefiniteIntegralResult {
+    bool ok;
+    std::string expression;
+    std::string error;
+    std::string primitive;
+    std::string lower_value;
+    std::string upper_value;
+    std::vector<CalculusStep> steps;
+};
+
+// Uses a verified primitive on a closed, finite real interval. The original
+// integrand and primitive must both be certified continuous on that interval.
+DefiniteIntegralResult integrate_definite(const std::string& input, const std::string& lower,
+                                          const std::string& upper, const std::string& variable = "x");
+
 } // namespace whales_union
