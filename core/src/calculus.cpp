@@ -516,7 +516,8 @@ Expr evaluate(const Node& node, std::vector<std::string>& conditions, bool rewri
         return SymEngine::parse(first == std::string::npos ? "0" : node.value.substr(first));
     }
     if (node.kind == Kind::variable) {
-        return at ? *at : symbol(node.value);
+        if (at) return *at;
+        return symbol(node.value);
     }
     if (node.kind == Kind::constant) {
         return node.value == "pi" ? pi : E;
@@ -632,9 +633,12 @@ void collect_pythagorean(const Expr& expression, SymEngine::map_basic_basic& rep
     using namespace SymEngine;
     if (is_a<Pow>(*expression)) {
         const auto& power = down_cast<const Pow&>(*expression);
-        if (is_a<Sin>(*power.get_base()) && eq(*power.get_exp(), *integer(2))) {
+        const bool square = eq(*power.get_exp(), *integer(2));
+        const bool cube = eq(*power.get_exp(), *integer(3));
+        if (is_a<Sin>(*power.get_base()) && (square || cube)) {
             const auto& sine = down_cast<const Sin&>(*power.get_base());
-            replacements[expression] = sub(one, pow(cos(sine.get_arg()), integer(2)));
+            const auto identity = sub(one, pow(cos(sine.get_arg()), integer(2)));
+            replacements[expression] = square ? identity : mul(power.get_base(), identity);
         }
     }
     for (const auto& child : expression->get_args()) collect_pythagorean(child, replacements);
