@@ -1,4 +1,4 @@
-add_library(wu_rules src/collect.cpp src/steps.cpp)
+add_library(wu_rules src/collect.cpp src/steps.cpp src/factor.cpp src/equation.cpp)
 target_include_directories(wu_rules PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(wu_rules PRIVATE wu_core wu_symengine)
 
@@ -7,3 +7,9 @@ target_link_libraries(wu_collect PRIVATE wu_rules)
 
 add_executable(wu_steps src/steps_main.cpp)
 target_link_libraries(wu_steps PRIVATE wu_rules)
+
+add_executable(wu_factor src/factor_main.cpp)
+target_link_libraries(wu_factor PRIVATE wu_rules)
+
+add_executable(wu_solve src/equation_main.cpp)
+target_link_libraries(wu_solve PRIVATE wu_rules)
