@@ -1,8 +1,10 @@
 #include "calculus_detail.hpp"
 
+#include <whales_union/detail/quadratic.hpp>
 #include <whales_union/expand.hpp>
 #include <whales_union/factor.hpp>
 
+#include <array>
 #include <optional>
 #include <utility>
 
@@ -16,6 +18,8 @@ struct PrimitiveRule {
     std::string expression;
     const char* rule;
 };
+
+constexpr std::size_t max_parts_degree = 6;
 
 void product_factors(const CalculusNode& node, std::vector<const CalculusNode*>& factors)
 {
@@ -66,6 +70,13 @@ public:
             break;
         default:
             break;
+        }
+
+        if (const auto primitive = inverse_trig(node)) {
+            return *primitive;
+        }
+        if (const auto primitive = trig_power(node)) {
+            return *primitive;
         }
 
         if (const auto direct = outer_rule(node)) {
@@ -283,51 +294,226 @@ private:
         return std::nullopt;
     }
 
-    std::optional<std::string> parts(const CalculusNode& node)
+    std::optional<std::string> inverse_trig(const CalculusNode& node)
     {
-        const auto* function = &node.children[1];
-        const auto* linear = &node.children[0];
-        if (function->kind != Kind::function) {
-            std::swap(function, linear);
-        }
-        if (function->kind != Kind::function ||
-            (function->value != "exp" && function->value != "sin" && function->value != "cos")) {
-            return std::nullopt;
-        }
-        const auto linear_text = render_calculus(*linear);
-        const auto linear_slope = constant_derivative(linear_text);
-        const auto argument = render_calculus(function->children[0]);
-        const auto slope = constant_derivative(argument);
-        if (!linear_slope || !slope || *linear_slope == "0" || *slope == "0") {
-            return std::nullopt;
-        }
-
-        const auto function_text = render_calculus(*function);
-        const auto first_outer = outer_rule(*function);
-        if (!first_outer) {
-            return std::nullopt;
-        }
-        const auto first = verified(function_text, group(first_outer->expression) + "/" + group(*slope));
-        if (!first) {
-            return std::nullopt;
-        }
-        const auto u = group(argument);
-        const auto second_outer = function->value == "exp" ? "exp" + u :
-                                  function->value == "sin" ? "-sin" + u : "-cos" + u;
-        const auto second = verified(first->expression, group(second_outer) + "/" + group(*slope) + "^2");
-        if (!second) {
-            return std::nullopt;
+        const CalculusNode* denominator = nullptr;
+        const CalculusNode* radicand = nullptr;
+        std::optional<std::string> numerator;
+        if (node.kind == Kind::divide) {
+            denominator = &node.children[1];
+            numerator = constant_value(render_calculus(node.children[0]));
+            if (denominator->kind == Kind::function && denominator->value == "sqrt") {
+                radicand = &denominator->children[0];
+            } else if (denominator->kind == Kind::power &&
+                       normalize(render_calculus(denominator->children[1]), variable_).expression == "1/2") {
+                radicand = &denominator->children[0];
+            }
+        } else if (node.kind == Kind::power) {
+            const auto exponent = normalize(render_calculus(node.children[1]), variable_).expression;
+            if (exponent == "-1/2") {
+                radicand = &node.children[0];
+            } else if (exponent == "-1") {
+                denominator = &node.children[0];
+            }
+            numerator = "1";
         }
 
         const auto input = render_calculus(node);
-        const auto combined = verified(input, group(linear_text) + "*" + group(first->expression) +
-            "-" + group(*linear_slope) + "*" + group(second->expression));
-        if (!combined) {
+        if (radicand) {
+            // The direct form recognizes 1/sqrt(1-u^2), also when a
+            // multiple of u' occurs in the numerator.
+            if (radicand->kind == Kind::subtract &&
+                equivalent_calculus_expressions(render_calculus(radicand->children[0]), "1", variable_)) {
+                const auto& square = radicand->children[1];
+                if (square.kind == Kind::power) {
+                    const auto half = normalize(group(render_calculus(square.children[1])) + "/2", variable_).expression;
+                    if (half != "0" && half.front() != '-' && half.find('/') == std::string::npos) {
+                        auto inner = render_calculus(square.children[0]);
+                        if (half != "1") {
+                            inner = group(inner) + "^" + group(half);
+                        }
+                        const auto candidate = "asin" + group(inner);
+                        if (const auto checked = scaled_candidate(input, candidate)) {
+                            return finish(input, "INT_ARCSIN", *checked);
+                        }
+                    }
+                }
+            }
+
+            // Complete the square for a concave rational quadratic radicand.
+            const auto polynomial = detail::extract_quadratic(render_calculus(*radicand), variable_);
+            if (!polynomial.ok || !numerator || polynomial.coefficients[2].front() != '-') {
+                return std::nullopt;
+            }
+            const auto a = group(polynomial.coefficients[2]);
+            const auto b = group(polynomial.coefficients[1]);
+            const auto c = group(polynomial.coefficients[0]);
+            const auto height = normalize(c + "-" + b + "^2/(4*" + a + ")", variable_).expression;
+            if (height == "0" || height.front() == '-') {
+                return std::nullopt;
+            }
+            const auto scale = "sqrt(-" + a + ")";
+            const auto shifted = group(variable_ + "+" + b + "/(2*" + a + ")");
+            const auto argument = scale + "*" + shifted + "/sqrt" + group(height);
+            const auto candidate = group(*numerator) + "/" + scale + "*asin" + group(argument);
+            if (const auto checked = verified(input, candidate)) {
+                return finish(input, "INT_ARCSIN", *checked);
+            }
             return std::nullopt;
         }
-        finish(function_text, first_outer->rule, *first);
-        finish(first->expression, "INT_SUBSTITUTION", *second);
-        return finish(input, "INT_PARTS", *combined);
+
+        if (!denominator || !numerator) {
+            return std::nullopt;
+        }
+        const auto polynomial = detail::extract_quadratic(render_calculus(*denominator), variable_);
+        if (!polynomial.ok || polynomial.coefficients[2] == "0") {
+            return std::nullopt;
+        }
+        const auto a = group(polynomial.coefficients[2]);
+        const auto b = group(polynomial.coefficients[1]);
+        const auto c = group(polynomial.coefficients[0]);
+        // For a negative discriminant, a*q=(a*x+b/2)^2 + (a*c-b^2/4).
+        const auto discriminant = normalize(a + "*" + c + "-" + b + "^2/4", variable_).expression;
+        if (discriminant == "0" || discriminant.front() == '-') {
+            return std::nullopt;
+        }
+        const auto root = "sqrt" + group(discriminant);
+        const auto argument = group(a + "*" + variable_ + "+" + b + "/2") + "/" + root;
+        const auto candidate = group(*numerator) + "/" + root + "*atan" + group(argument);
+        if (const auto checked = verified(input, candidate)) {
+            return finish(input, "INT_ARCTAN", *checked);
+        }
+        return std::nullopt;
+    }
+
+    std::optional<std::string> trig_power(const CalculusNode& node)
+    {
+        if (node.kind != Kind::power) {
+            return std::nullopt;
+        }
+        const auto& function = node.children[0];
+        if (function.kind != Kind::function || (function.value != "sin" && function.value != "cos")) {
+            return std::nullopt;
+        }
+        const auto exponent = normalize(render_calculus(node.children[1]), variable_).expression;
+        if (exponent != "2" && exponent != "3") {
+            return std::nullopt;
+        }
+        const auto argument = render_calculus(function.children[0]);
+        const auto slope = constant_derivative(argument);
+        if (!slope || *slope == "0") {
+            return std::nullopt;
+        }
+        const auto u = group(argument);
+        const auto sine = "sin" + u;
+        const auto cosine = "cos" + u;
+        std::string primitive;
+        if (exponent == "2") {
+            primitive = u + "/2" + (function.value == "sin" ? "-" : "+") + sine + "*" + cosine + "/2";
+        } else if (function.value == "sin") {
+            primitive = "-" + cosine + "+" + cosine + "^3/3";
+        } else {
+            primitive = sine + "-" + sine + "^3/3";
+        }
+        const auto input = render_calculus(node);
+        if (const auto checked = verified(input, group(primitive) + "/" + group(*slope))) {
+            return finish(input, "INT_TRIG_POWER", *checked);
+        }
+        return std::nullopt;
+    }
+
+    std::optional<std::string> parts(const CalculusNode& node)
+    {
+        const CalculusNode* function = nullptr;
+        std::vector<const CalculusNode*> factors;
+        product_factors(node, factors);
+        std::string polynomial = "1";
+        for (const auto* factor : factors) {
+            if (factor->kind == Kind::function && contains_variable(*factor) &&
+                (factor->value == "exp" || factor->value == "sin" || factor->value == "cos")) {
+                if (function) {
+                    return std::nullopt;
+                }
+                function = factor;
+            } else {
+                polynomial += "*" + group(render_calculus(*factor));
+            }
+        }
+        if (!function) {
+            return std::nullopt;
+        }
+        const auto argument = render_calculus(function->children[0]);
+        const auto slope = constant_derivative(argument);
+        if (!slope || *slope == "0") {
+            return std::nullopt;
+        }
+
+        // Repeated parts terminates when the polynomial derivative becomes
+        // constant. Bound the degree before constructing the primitive chain.
+        std::vector<std::string> polynomials{normalize(polynomial, variable_).expression};
+        while (!constant_value(polynomials.back())) {
+            if (polynomials.size() > max_parts_degree) {
+                return std::nullopt;
+            }
+            const auto derivative = differentiate_expression(polynomials.back(), variable_);
+            if (!derivative.ok) {
+                return std::nullopt;
+            }
+            polynomials.push_back(derivative.expression);
+        }
+
+        struct LocalIntegral {
+            std::string input;
+            const char* rule;
+            CalculusExpressionResult result;
+        };
+        std::vector<LocalIntegral> function_steps;
+        std::vector<LocalIntegral> parts_steps;
+        std::vector<std::string> primitives{render_calculus(*function)};
+        const auto u = group(argument);
+        const auto sine = "sin" + u;
+        const auto cosine = "cos" + u;
+        const std::array<std::string, 4> cycle = function->value == "sin" ?
+            std::array<std::string, 4>{sine, "-" + cosine, "-" + sine, cosine} :
+            std::array<std::string, 4>{cosine, sine, "-" + cosine, "-" + sine};
+        for (std::size_t order = 1; order <= polynomials.size(); ++order) {
+            const auto outer = function->value == "exp" ? "exp" + u : cycle[order % cycle.size()];
+            const auto candidate = group(outer) + "/" + group(*slope) + "^" + std::to_string(order);
+            const auto checked = verified(primitives.back(), candidate);
+            if (!checked) {
+                return std::nullopt;
+            }
+            function_steps.push_back({primitives.back(), order == 1 && function->children[0].kind == Kind::variable ?
+                "INT_FUNCTION" : "INT_SUBSTITUTION", *checked});
+            primitives.push_back(checked->expression);
+        }
+
+        // I_k = P^(k)*F_(k+1) - I_(k+1); at the highest order the
+        // polynomial is constant and I_(k+1)=0. Verify each local integral.
+        std::string remainder;
+        for (std::size_t order = polynomials.size(); order-- > 0;) {
+            const auto input = order == 0 ? render_calculus(node) :
+                group(polynomials[order]) + "*" + group(primitives[order]);
+            auto candidate = group(polynomials[order]) + "*" + group(primitives[order + 1]);
+            const char* rule = remainder.empty() ? "INT_SCALAR" : "INT_PARTS";
+            if (!remainder.empty()) {
+                candidate += "-" + group(remainder);
+            }
+            const auto checked = verified(input, candidate);
+            if (!checked) {
+                return std::nullopt;
+            }
+            parts_steps.push_back({input, rule, *checked});
+            remainder = checked->expression;
+        }
+
+        for (const auto& step : function_steps) {
+            finish(step.input, step.rule, step.result);
+        }
+        for (const auto& step : parts_steps) {
+            finish(step.input, step.rule, step.result);
+        }
+        return remainder;
     }
 
     std::optional<std::string> partial_fraction(const CalculusNode& node)
