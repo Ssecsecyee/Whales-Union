@@ -1,3 +1,4 @@
+#include "whales_union/calculus_steps.hpp"
 #include "whales_union/collect.hpp"
 #include "whales_union/equation.hpp"
 #include "whales_union/expand.hpp"
@@ -29,7 +30,7 @@
 
 namespace {
 
-enum class Operation { expand, collect, steps, factor, equation };
+enum class Operation { expand, collect, steps, factor, equation, derivative, integral };
 
 struct BenchmarkCase {
     const char* name;
@@ -51,6 +52,14 @@ const BenchmarkCase cases[] = {
     {"factor_rational", Operation::factor, "1/2*x^2-3/2*x+1", "degree", 2, 200},
     {"equation_linear", Operation::equation, "2*x+3=7", "degree", 1, 200},
     {"equation_radical", Operation::equation, "2*x^2+2*x-1=0", "degree", 2, 200},
+    // Calculus complexity is the count of input operator, function and leaf nodes.
+    {"derivative_product", Operation::derivative, "x^2*sin(x)", "expression_nodes", 6, 100},
+    {"derivative_chain", Operation::derivative, "sin(3*x+1)", "expression_nodes", 6, 100},
+    {"derivative_quotient", Operation::derivative, "sin(x)/(x+1)", "expression_nodes", 6, 100},
+    {"integral_polynomial", Operation::integral, "3*x^2-2*x+4", "expression_nodes", 11, 100},
+    {"integral_substitution", Operation::integral, "2*x*cos(x^2)", "expression_nodes", 8, 50},
+    {"integral_parts", Operation::integral, "x*exp(x)", "expression_nodes", 4, 50},
+    {"integral_partial_fractions", Operation::integral, "1/(x^2-1)", "expression_nodes", 7, 30},
 };
 
 const char* operation_name(Operation op)
@@ -61,6 +70,8 @@ const char* operation_name(Operation op)
     case Operation::steps: return "steps";
     case Operation::factor: return "factor";
     case Operation::equation: return "equation";
+    case Operation::derivative: return "derivative";
+    case Operation::integral: return "integral";
     }
     return "unknown";
 }
@@ -86,6 +97,10 @@ bool run_case(const BenchmarkCase& entry, std::string& error)
         return successful(whales_union::expand_with_steps(entry.input), error);
     case Operation::factor:
         return successful(whales_union::factor_polynomial(entry.input), error);
+    case Operation::derivative:
+        return successful(whales_union::differentiate_with_steps(entry.input), error);
+    case Operation::integral:
+        return successful(whales_union::integrate_with_steps(entry.input), error);
     case Operation::equation: {
         const auto result = whales_union::solve_equation(entry.input);
         if (result.status == whales_union::EquationStatus::solved &&
