@@ -7,3 +7,8 @@ add_executable(wu_like_terms_tests like_terms_tests.cpp)
 target_link_libraries(wu_like_terms_tests PRIVATE wu_rules wu_core wu_symengine)
 
 add_test(NAME like_terms.correctness COMMAND wu_like_terms_tests)
+
+add_executable(wu_expansion_steps_tests expansion_steps_tests.cpp)
+target_link_libraries(wu_expansion_steps_tests PRIVATE wu_rules wu_core wu_symengine)
+
+add_test(NAME expansion_steps.correctness COMMAND wu_expansion_steps_tests)
