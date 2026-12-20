@@ -22,3 +22,13 @@ add_executable(wu_equation_tests equation_tests.cpp)
 target_link_libraries(wu_equation_tests PRIVATE wu_rules wu_core wu_symengine)
 
 add_test(NAME equation.correctness COMMAND wu_equation_tests)
+
+add_executable(wu_derivative_tests derivative_tests.cpp)
+target_link_libraries(wu_derivative_tests PRIVATE wu_rules wu_core)
+
+add_test(NAME derivative.correctness COMMAND wu_derivative_tests)
+
+add_executable(wu_integral_tests integral_tests.cpp)
+target_link_libraries(wu_integral_tests PRIVATE wu_rules wu_core)
+
+add_test(NAME integral.correctness COMMAND wu_integral_tests)
