@@ -1,4 +1,5 @@
 #include <whales_union/expand.hpp>
+#include <whales_union/detail/normalize.hpp>
 
 #include <symengine/basic.h>
 #include <symengine/infinity.h>
@@ -36,7 +37,9 @@ bool is_atom(const std::string& token)
     return is_digit(token.front()) || is_letter(token.front());
 }
 
-Tokens normalize(const std::string& input, SymbolMap& symbols)
+} // namespace
+
+Tokens detail::normalize_expression_tokens(const std::string& input)
 {
     Tokens tokens;
     for (std::size_t pos = 0; pos < input.size();) {
@@ -61,10 +64,6 @@ Tokens normalize(const std::string& input, SymbolMap& symbols)
         }
 
         auto token = input.substr(start, pos - start);
-        if (is_letter(ch)) {
-            symbols.emplace(token, SymEngine::symbol(token));
-        }
-
         if (!tokens.empty()) {
             const auto& previous = tokens.back();
             if (previous == "*" && token == "*") {
@@ -91,6 +90,8 @@ Tokens normalize(const std::string& input, SymbolMap& symbols)
     }
     return tokens;
 }
+
+namespace {
 
 std::string join(const Tokens& tokens, std::size_t first, std::size_t last)
 {
@@ -226,8 +227,13 @@ void validate_operations(const Tokens& tokens, const SymbolMap& symbols)
 ExpansionResult expand_expression(const std::string& input)
 {
     try {
+        const auto tokens = detail::normalize_expression_tokens(input);
         SymbolMap symbols;
-        const auto tokens = normalize(input, symbols);
+        for (const auto& token : tokens) {
+            if (is_letter(token.front())) {
+                symbols.emplace(token, SymEngine::symbol(token));
+            }
+        }
         validate_operations(tokens, symbols);
 
         const auto expression = SymEngine::parse(join(tokens, 0, tokens.size()), true, symbols);

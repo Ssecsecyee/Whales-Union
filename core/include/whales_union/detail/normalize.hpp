@@ -1,0 +1,13 @@
+#pragma once
+
+#include <string>
+#include <vector>
+
+namespace whales_union::detail {
+
+// Tokenizes D1 expressions and inserts explicit * tokens for allowed implicit
+// multiplication. Throws std::invalid_argument for invalid tokenization.
+// Complete syntax and operation validation is handled by expand_expression().
+std::vector<std::string> normalize_expression_tokens(const std::string& input);
+
+} // namespace whales_union::detail
