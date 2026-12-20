@@ -43,7 +43,7 @@ ctest --preset linux-debug
 
 최초 구성 시 CMake FetchContent가 고정 커밋의 SymEngine을 가져온다. 오프라인 빌드에는 검증된 동일 커밋의 기존 원본을 `-DFETCHCONTENT_SOURCE_DIR_SYMENGINE=<경로>`로 지정한다. 원본을 변경하지 않고 빌드 출력은 프로젝트 `build/`에 둔다.
 
-정확도 테스트는 `expansion.correctness`, `like_terms.correctness`, `expansion_steps.correctness` CTest 타깃으로 실행한다. GitHub CI 연동은 WU-01 및 WU-04의 후속 작업이다.
+정확도 테스트는 `expansion.correctness`, `like_terms.correctness`, `expansion_steps.correctness`, `factor.correctness`, `equation.correctness` CTest 타깃으로 실행한다. GitHub CI 연동은 WU-01 및 WU-04의 후속 작업이다.
 
 외부 라이브러리의 원본 소스 조사, PoC 및 채택 절차는 [third_party 운영 규칙](../third_party/README.md)을 따른다.
 
@@ -71,6 +71,18 @@ docker run --rm --mount "type=bind,source=$($PWD.Path),target=/workspace" whales
 ```
 
 CTest는 등록된 회귀 검증에 실패하거나 테스트가 등록되어 있지 않으면 실패 상태를 반환한다.
+
+### 연산 시간 및 메모리 벤치마크
+
+Release 구성에서 `wu_benchmark`를 사용한다. `--list`는 대표 입력 목록을, `--case <이름>`은 한 입력의 측정값을 반환한다. `--iterations <횟수>`로 기본 반복 횟수를 변경할 수 있다. Windows Release 빌드의 예시는 다음과 같다.
+
+```powershell
+.\build\windows-release\benchmarks\wu_benchmark.exe --list
+.\build\windows-release\benchmarks\wu_benchmark.exe --case factor_integer
+.\build\windows-release\benchmarks\wu_benchmark.exe --case equation_radical
+```
+
+Linux에서는 같은 Release 구성을 빌드한 뒤 `./build/linux-release/benchmarks/wu_benchmark --case factor_integer` 형식으로 실행한다. 한 번의 준비 호출 이후 실제 API 호출·결과 확인·해제까지의 실행 시간 중앙값과 95백분위(마이크로초), 입력 크기·항수 또는 차수, 반복 횟수를 TSV로 출력한다. 메모리는 Windows PeakWorkingSetSize 또는 Linux ru_maxrss를 바이트로 환산한 프로세스 최대 상주 메모리다. 입력별 비교는 `--case`를 각기 새 프로세스에서 실행하며, 출력 파일은 `build/` 또는 Git에서 제외된 `benchmarks/results/`에 보관한다.
 
 ## Git 운영
 
