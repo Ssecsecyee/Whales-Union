@@ -128,6 +128,12 @@ private:
             outer = "1/" + u;
         } else if (node.value == "sqrt") {
             outer = "1/(2*sqrt" + u + ")";
+        } else if (node.value == "asin") {
+            outer = "1/sqrt(1-" + u + "^2)";
+        } else if (node.value == "acos") {
+            outer = "-1/sqrt(1-" + u + "^2)";
+        } else if (node.value == "atan") {
+            outer = "1/(1+" + u + "^2)";
         } else {
             throw std::invalid_argument("Unsupported differentiation function: " + node.value);
         }
