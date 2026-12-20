@@ -16,6 +16,7 @@ struct IntegralCase {
     const char* required_rule;
     const char* variable = "x";
     bool requires_log_abs = false;
+    std::vector<Condition> allowed_domain_tautologies = {};
 };
 
 const IntegralCase cases[] = {
@@ -51,12 +52,24 @@ const IntegralCase cases[] = {
     {"-x^2", "-x^3/3", {}, "INT_NEGATE"},
     {"2x", "x^2", {}, "INT_SCALAR"},
     {"t^2", "t^3/3", {}, "INT_POWER", "t"},
+    {"1/(1+x^2)", "atan(x)", {}, "INT_ARCTAN", "x", false, {{"1+x^2", "!="}}},
+    {"1/(x^2+1)", "atan(x)", {}, "INT_ARCTAN", "x", false, {{"1+x^2", "!="}}},
+    {"1/(x^2+2*x+2)", "atan(x+1)", {}, "INT_ARCTAN", "x", false, {{"x^2+2*x+2", "!="}}},
+    {"1/sqrt(1-x^2)", "asin(x)", {{"1-x^2", ">"}}, "INT_ARCSIN"},
+    {"x^2*exp(x)", "(x^2-2*x+2)*exp(x)", {}, "INT_PARTS"},
+    {"sin(x)^2", "x/2-sin(x)*cos(x)/2", {}, "INT_TRIG_POWER"},
+    {"sin(x)^3", "-cos(x)+cos(x)^3/3", {}, "INT_TRIG_POWER"},
+    {"cos(x)^2", "x/2+sin(x)*cos(x)/2", {}, "INT_TRIG_POWER"},
+    {"cos(x)^3", "sin(x)-sin(x)^3/3", {}, "INT_TRIG_POWER"},
+    {"sin(2*x+1)^2", "(2*x+1)/4-sin(2*x+1)*cos(2*x+1)/4", {}, "INT_TRIG_POWER"},
 };
 
 const calculus_test::InvalidCase unsupported_cases[] = {
     {"exp(x^2)"},
     {"sin(x^2)"},
-    {"1/(x^2+1)"},
+    {"exp(x^3)"},
+    {"sin(x^3)"},
+    {"1/(x^3+1)"},
 };
 
 bool check_integral(const IntegralCase& test)
@@ -82,8 +95,10 @@ bool check_integral(const IntegralCase& test)
                       << "  actual:   " << result.expression << '\n';
             return false;
         }
-        if (!calculus_test::check_conditions(normalized.conditions, test.conditions, test.input, test.variable) ||
-            !calculus_test::check_conditions(result.conditions, test.conditions, test.input, test.variable)) {
+        if (!calculus_test::check_conditions(normalized.conditions, test.conditions, test.input, test.variable,
+                                             test.allowed_domain_tautologies) ||
+            !calculus_test::check_conditions(result.conditions, test.conditions, test.input, test.variable,
+                                             test.allowed_domain_tautologies)) {
             return false;
         }
         if (test.requires_log_abs) {

@@ -32,3 +32,8 @@ add_executable(wu_integral_tests integral_tests.cpp)
 target_link_libraries(wu_integral_tests PRIVATE wu_rules wu_core)
 
 add_test(NAME integral.correctness COMMAND wu_integral_tests)
+
+add_executable(wu_definite_integral_tests definite_integral_tests.cpp)
+target_link_libraries(wu_definite_integral_tests PRIVATE wu_rules wu_core)
+
+add_test(NAME definite_integral.correctness COMMAND wu_definite_integral_tests)
