@@ -12,3 +12,13 @@ add_executable(wu_expansion_steps_tests expansion_steps_tests.cpp)
 target_link_libraries(wu_expansion_steps_tests PRIVATE wu_rules wu_core wu_symengine)
 
 add_test(NAME expansion_steps.correctness COMMAND wu_expansion_steps_tests)
+
+add_executable(wu_factor_tests factor_tests.cpp)
+target_link_libraries(wu_factor_tests PRIVATE wu_rules wu_core wu_symengine)
+
+add_test(NAME factor.correctness COMMAND wu_factor_tests)
+
+add_executable(wu_equation_tests equation_tests.cpp)
+target_link_libraries(wu_equation_tests PRIVATE wu_rules wu_core wu_symengine)
+
+add_test(NAME equation.correctness COMMAND wu_equation_tests)
