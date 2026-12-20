@@ -1,4 +1,4 @@
-add_library(wu_core src/expand.cpp)
+add_library(wu_core src/expand.cpp src/quadratic.cpp)
 target_include_directories(wu_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(wu_core PRIVATE wu_symengine)
 
