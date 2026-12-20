@@ -4,7 +4,7 @@
 
 ## 시작하기
 
-개발 환경 설치, 빌드 및 검증 명령은 [개발 운영 규칙](doc/development.md#빌드와-검증)을 참고한다. `wu_expand`는 다항식을 전개하고, `wu_collect`는 이미 전개된 다항식의 동류항 정리 과정을, `wu_steps`는 거듭제곱과 분배법칙부터 동류항 정리까지의 풀이 과정을 출력한다. `wu_factor`는 단변수 2차 이하 다항식의 인수분해를, `wu_solve`는 실수 범위의 일차·이차 방정식 풀이를 제공한다. `wu_diff`와 `wu_integrate`는 지원하는 실수 함수의 단계별 미분과 부정적분을 수행한다.
+개발 환경 설치, 빌드 및 검증 명령은 [개발 운영 규칙](doc/development.md#빌드와-검증)을 참고한다. `wu_expand`는 다항식을 전개하고, `wu_collect`는 이미 전개된 다항식의 동류항 정리 과정을, `wu_steps`는 거듭제곱과 분배법칙부터 동류항 정리까지의 풀이 과정을 출력한다. `wu_factor`는 단변수 2차 이하 다항식의 인수분해를, `wu_solve`는 실수 범위의 일차·이차 방정식 풀이를 제공한다. `wu_diff`와 `wu_integrate`는 지원하는 실수 함수의 단계별 미분과 부정적분을 수행하고, `wu_definite`는 검증된 유한 구간의 정적분을 계산한다.
 
 Windows Debug 빌드 후 프로젝트 루트에서 실행하는 예시다.
 
@@ -18,6 +18,7 @@ Windows Debug 빌드 후 프로젝트 루트에서 실행하는 예시다.
 .\build\windows-debug\rules\wu_solve.exe 'x^2-2=0'
 .\build\windows-debug\rules\wu_diff.exe 'sin(x^2)'
 .\build\windows-debug\rules\wu_integrate.exe '2*x*cos(x^2)'
+.\build\windows-debug\rules\wu_definite.exe 'sin(x)' '0' 'pi'
 ```
 
 ## 문서
