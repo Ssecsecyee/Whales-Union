@@ -147,7 +147,43 @@ Expression equation_difference(const std::string& equation)
                                            SymEngine::parse(right.expression)));
 }
 
-bool matches_solution_set(const std::string& expression, const EquationCase& test)
+bool root_satisfies(const Expression& root, const Expression& difference, const char* variable)
+{
+    SymEngine::map_basic_basic substitution;
+    substitution.emplace(SymEngine::symbol(variable), root);
+    return exact_equal(difference->subs(substitution), SymEngine::integer(0));
+}
+
+bool formula_roots_match(const std::vector<std::string>& roots, const EquationCase& test,
+                         const Expression& difference)
+{
+    if (roots.size() != test.roots.size()) {
+        return false;
+    }
+
+    std::vector<Expression> parsed;
+    for (const auto& root : roots) {
+        const auto value = SymEngine::parse(root);
+        if (!exact_tree(*value) || !root_satisfies(value, difference, test.variable)) {
+            return false;
+        }
+        parsed.push_back(value);
+    }
+
+    if (parsed.size() == 2) {
+        // Distinct roots of a quadratic must also have the independently
+        // expected rational sum. This catches duplicates written with different
+        // but equivalent radicals without relying on radical canonicalization.
+        return !exact_equal(parsed[0], parsed[1]) &&
+               exact_equal(SymEngine::add(parsed[0], parsed[1]),
+                           SymEngine::add(SymEngine::parse(test.roots[0]),
+                                          SymEngine::parse(test.roots[1])));
+    }
+    return true;
+}
+
+bool matches_solution_set(const std::string& expression, const EquationCase& test,
+                          const Expression& difference, bool formula = false)
 {
     const auto text = compact(expression);
     const std::string prefix = std::string(test.variable) + "in";
@@ -169,6 +205,9 @@ bool matches_solution_set(const std::string& expression, const EquationCase& tes
             }
         }
     }
+    if (formula && test.status == Status::solved) {
+        return formula_roots_match(roots, test, difference);
+    }
     return roots_match(roots, test.roots);
 }
 
@@ -188,9 +227,7 @@ bool check_equation(const EquationCase& test)
 
         const auto difference = equation_difference(test.input);
         for (const auto& root : result.roots) {
-            SymEngine::map_basic_basic substitution;
-            substitution.emplace(SymEngine::symbol(test.variable), SymEngine::parse(root));
-            if (!exact_equal(difference->subs(substitution), SymEngine::integer(0))) {
+            if (!root_satisfies(SymEngine::parse(root), difference, test.variable)) {
                 std::cerr << "Root fails substitution for [" << test.input << "]: " << root << '\n';
                 return false;
             }
@@ -199,6 +236,7 @@ bool check_equation(const EquationCase& test)
         bool required_rule_seen = false;
         bool moved_constant = false;
         bool formula_substitution = false;
+        bool previous_is_formula = false;
         std::string previous = compact(test.input);
         for (const auto& step : result.steps) {
             const auto before = compact(step.before);
@@ -209,17 +247,20 @@ bool check_equation(const EquationCase& test)
                 return false;
             }
 
-            // Equations preserve the original D1 difference; once the trace
-            // shows a solution set, both formula and simplified roots must match.
-            for (const auto* expression : {&step.before, &step.after}) {
-                const bool correct = expression->find('=') != std::string::npos
-                    ? exact_equal(equation_difference(*expression), difference)
-                    : matches_solution_set(*expression, test);
-                if (!correct) {
-                    std::cerr << "Incorrect equation step for [" << test.input
-                              << "]: " << *expression << '\n';
-                    return false;
-                }
+            // Only the substituted quadratic formula may use an alternate
+            // radical representation; the terminal roots must match exactly.
+            const bool after_is_formula = step.rule_id == "QUADRATIC_FORMULA" &&
+                                          after.find("sqrt(") != std::string::npos;
+            const bool before_correct = step.before.find('=') != std::string::npos
+                ? exact_equal(equation_difference(step.before), difference)
+                : matches_solution_set(step.before, test, difference, previous_is_formula);
+            const bool after_correct = step.after.find('=') != std::string::npos
+                ? exact_equal(equation_difference(step.after), difference)
+                : matches_solution_set(step.after, test, difference, after_is_formula);
+            if (!before_correct || !after_correct) {
+                std::cerr << "Incorrect equation step for [" << test.input
+                          << "]: " << step.before << " -> " << step.after << '\n';
+                return false;
             }
 
             if (step.rule_id == test.required_rule) {
@@ -228,18 +269,18 @@ bool check_equation(const EquationCase& test)
             if (step.rule_id == "MOVE_CONSTANT_TERM") {
                 moved_constant = true;
             }
-            if (step.rule_id == "QUADRATIC_FORMULA" && after.find("sqrt(") != std::string::npos &&
-                matches_solution_set(step.after, test)) {
+            if (after_is_formula) {
                 formula_substitution = true;
             }
             previous = after;
+            previous_is_formula = after_is_formula;
         }
 
         if (!required_rule_seen ||
             (std::string(test.required_rule) == "SOLVE_LINEAR" && !moved_constant) ||
             (std::string(test.required_rule) == "QUADRATIC_FORMULA" &&
              test.status == Status::solved && !formula_substitution) ||
-            !matches_solution_set(previous, test)) {
+            !matches_solution_set(previous, test, difference)) {
             std::cerr << "Missing required rule or terminal solution set for [" << test.input << "]\n";
             return false;
         }
