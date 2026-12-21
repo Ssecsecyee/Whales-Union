@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Whales Union — U Ribbon / Graphite</title>
+  <g transform="translate(512 512) scale(1.3) translate(-512 -512)"><path id="u-base" fill="#556776"  d="M212 210 H352 V490 A160 160 0 0 0 672 490 V210 H812 V490 A300 300 0 0 1 212 490 Z"/><path id="u-left-ribbon" fill="#222B35"  d="M212 210 H352 V490 C352 620 385 743 454 784.34 A300 300 0 0 1 212 490 Z"/><path id="u-right-ribbon" fill="#A9B7C6"  d="M672 210 H812 V490 A300 300 0 0 1 793.908 592.606 C744 653 636 661 512 650 A160 160 0 0 0 672 490 Z"/></g>
+</svg>
