@@ -47,19 +47,20 @@ class NotebookRibbon(QFrame):
         self.setObjectName("notebookRibbon")
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.grid = QGridLayout(self)
-        self.grid.setContentsMargins(18, 8, 18, 8)
-        self.grid.setSpacing(7)
+        self.grid.setContentsMargins(10, 4, 10, 5)
+        self.grid.setHorizontalSpacing(8)
+        self.grid.setVerticalSpacing(4)
         self.groups = []
         self.columns = 0
         for caption, actions in commands:
             group = QFrame()
             group.setObjectName("ribbonGroup")
             layout = QVBoxLayout(group)
-            layout.setContentsMargins(8, 4, 8, 6)
-            layout.setSpacing(4)
+            layout.setContentsMargins(5, 0, 4, 0)
+            layout.setSpacing(1)
             layout.addWidget(label(caption, "ribbonCaption"))
             row = QHBoxLayout()
-            row.setSpacing(3)
+            row.setSpacing(1)
             for action in actions:
                 button = QToolButton()
                 button.setObjectName("ribbonCommand")
@@ -83,7 +84,7 @@ class NotebookRibbon(QFrame):
         super().resizeEvent(event)
         margins = self.grid.contentsMargins()
         needed = sum(group.sizeHint().width() for group in self.groups)
-        needed += margins.left() + margins.right() + self.grid.spacing() * (len(self.groups) - 1)
+        needed += margins.left() + margins.right() + self.grid.horizontalSpacing() * (len(self.groups) - 1)
         self.arrange(4 if event.size().width() >= needed else 2)
 
 
@@ -164,8 +165,8 @@ class CellWidget(QFrame):
         ))
         frame_layout.addWidget(self.cell_rail)
         self.layout = QVBoxLayout()
-        self.layout.setContentsMargins(0, 10, 16, 12)
-        self.layout.setSpacing(8)
+        self.layout.setContentsMargins(0, 4, 8, 6)
+        self.layout.setSpacing(4)
         frame_layout.addLayout(self.layout, 1)
 
         header = QHBoxLayout()
@@ -224,14 +225,13 @@ class CellWidget(QFrame):
             "plot2d": "y = f(x)  예: sin(x)", "plot3d": "z = f(x, y)  예: sin(x)*cos(y)",
         }[cell.kind])
         self.editor.setAccessibleName(CELL_NAMES[cell.kind] + " 입력")
-        self.editor.setFixedHeight(104 if cell.kind == "text" else 72)
+        self.editor.setFixedHeight(66 if cell.kind == "text" else 46)
         self.layout.addWidget(self.editor)
 
-        self.output_box = QFrame()
-        self.output_box.setObjectName("cellOutput")
+        self.output_box = QWidget()
         self.output_layout = QVBoxLayout(self.output_box)
-        self.output_layout.setContentsMargins(12, 8, 12, 8)
-        self.output_layout.setSpacing(7)
+        self.output_layout.setContentsMargins(4, 0, 0, 3)
+        self.output_layout.setSpacing(3)
         self.layout.addWidget(self.output_box)
         self.output_box.hide()
         self.rendered_output: Output | PlotData | None = None
@@ -252,11 +252,12 @@ class CellWidget(QFrame):
         self.cell_rail.setToolTip("셀 선택")
 
     def set_selected(self, selected: bool):
-        for widget in (self, self.cell_rail):
-            widget.setProperty("selected", selected)
-            widget.style().unpolish(widget)
-            widget.style().polish(widget)
-            widget.update()
+        self.setProperty("selected", selected)
+        rail = self.cell_rail
+        rail.setProperty("selected", selected)
+        rail.style().unpolish(rail)
+        rail.style().polish(rail)
+        rail.update()
 
     def update_controls(self):
         self.operation_label.setVisible(not self.is_plot)
@@ -422,30 +423,36 @@ class NotebookWindow(QMainWindow):
         central_layout.setContentsMargins(0, 0, 0, 0)
         central_layout.setSpacing(0)
         self.scroll = QScrollArea()
+        self.scroll.setObjectName("notebookScroll")
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         page = QWidget()
         page.setObjectName("workspace")
         page_layout = QHBoxLayout(page)
-        page_layout.setContentsMargins(24, 27, 24, 36)
+        page_layout.setContentsMargins(24, 18, 24, 30)
         self.content = QWidget()
         self.content.setMaximumWidth(980)
         content_layout = QVBoxLayout(self.content)
         content_layout.setContentsMargins(0, 0, 0, 0)
-        content_layout.setSpacing(14)
+        content_layout.setSpacing(8)
         self.document_title = label("제목 없는 노트북", "documentTitle")
+        self.document_title.setIndent(20)
         content_layout.addWidget(self.document_title)
         self.document_info = label("", "muted")
+        self.document_info.setIndent(20)
         content_layout.addWidget(self.document_info)
         self.cell_layout = QVBoxLayout()
-        self.cell_layout.setSpacing(3)
+        self.cell_layout.setSpacing(10)
         content_layout.addLayout(self.cell_layout)
         add_row = QHBoxLayout()
+        add_row.setContentsMargins(20, 0, 0, 0)
         for caption, kind in (("+ 수식 셀", "math"), ("+ 텍스트 셀", "text")):
             button = QPushButton(caption)
+            button.setObjectName("pageCommand")
             button.clicked.connect(lambda _, value=kind: self.insert_cell(Cell(kind=value)))
             add_row.addWidget(button)
         graph_button = QPushButton("+ 그래프")
+        graph_button.setObjectName("pageCommand")
         graph_menu = QMenu(graph_button)
         graph_menu.addActions([self.plot2d_action, self.plot3d_action])
         graph_button.setMenu(graph_menu)
@@ -528,55 +535,59 @@ class NotebookWindow(QMainWindow):
         self.dark = dark
         self.theme_action.setChecked(dark)
         application = QApplication.instance()
-        colors = ({"bg": "#191b1e", "surface": "#24272c", "input": "#1e2024", "text": "#e9ebef",
-                   "muted": "#a9b0bc", "line": "#3b4048", "accent": "#c6ccd6", "error": "#f2aaaa", "hover": "#30343a"}
-                  if dark else {"bg": "#f2f3f5", "surface": "#ffffff", "input": "#f8f9fa", "text": "#232830",
-                                "muted": "#626b77", "line": "#d9dde2", "accent": "#555f6c", "error": "#a32832", "hover": "#e6e9ed"})
+        colors = ({"paper": "#1c1e22", "chrome": "#202226", "text": "#e8e9ec",
+                   "muted": "#a8aeb8", "line": "#3a3e46", "accent": "#c1cad6", "error": "#f2aaaa", "hover": "#2b2e34"}
+                  if dark else {"paper": "#fcfcfb", "chrome": "#f8f8f7", "text": "#26282d",
+                                "muted": "#5a626e", "line": "#dce0e4", "accent": "#526174", "error": "#a32832", "hover": "#eceef1"})
         palette = QPalette()
-        for role, key in ((QPalette.ColorRole.Window, "surface"), (QPalette.ColorRole.Base, "input"),
+        for role, key in ((QPalette.ColorRole.Window, "paper"), (QPalette.ColorRole.Base, "paper"),
                           (QPalette.ColorRole.Text, "text"), (QPalette.ColorRole.WindowText, "text"),
-                          (QPalette.ColorRole.Button, "surface"), (QPalette.ColorRole.ButtonText, "text"),
-                          (QPalette.ColorRole.Highlight, "accent"), (QPalette.ColorRole.HighlightedText, "bg")):
+                          (QPalette.ColorRole.Button, "chrome"), (QPalette.ColorRole.ButtonText, "text"),
+                          (QPalette.ColorRole.Highlight, "accent"), (QPalette.ColorRole.HighlightedText, "paper")):
             palette.setColor(role, QColor(colors[key]))
         application.setPalette(palette)
         self.setStyleSheet("""
-            QMainWindow, QMenuBar, QToolBar, QStatusBar { background: $surface; color: $text; }
-            QWidget#workspace, QScrollArea { background: $bg; }
+            QMainWindow, QWidget#workspace, QScrollArea#notebookScroll { background: $paper; }
+            QMenuBar, QStatusBar { background: $chrome; color: $text; }
             QLabel { color: $text; }
-            QLabel#documentTitle { font-size: 25px; font-weight: 600; }
+            QLabel#documentTitle { font-size: 23px; font-weight: 600; }
             QLabel#muted { color: $muted; font-size: 12px; }
             QLabel#section { font-weight: 600; color: $muted; margin-top: 6px; }
             QLabel#result { font: 23px 'Cambria Math'; padding: 6px 0; }
             QLabel#step { font: 17px 'Cambria Math'; padding: 3px 0 6px; }
-            QLabel#error { background: $input; color: $error; padding: 12px; border: 1px solid $error; border-radius: 5px; }
-            QFrame#notebookRibbon { background: $surface; border-bottom: 1px solid $line; }
-            QFrame#ribbonGroup { background: $input; border: 1px solid $line; border-radius: 5px; }
+            QLabel#error { color: $error; padding: 3px 0; }
+            QFrame#notebookRibbon { background: $chrome; border-bottom: 1px solid $line; }
+            QFrame#ribbonGroup { background: transparent; border-left: 1px solid $line; }
             QLabel#ribbonCaption, QLabel#outputCaption { color: $muted; font-size: 12px; font-weight: 600; }
-            QFrame#cell { background: $surface; border-bottom: 1px solid $line; }
-            QFrame#cell[selected='true'] { border-bottom-color: $accent; }
-            QFrame#cellOutput { background: $input; border-left: 2px solid $line; }
-            QPlainTextEdit, QLineEdit, QComboBox { background: $input; color: $text; border: 1px solid $line; border-radius: 5px; padding: 7px; }
+            QPlainTextEdit { background: $paper; color: $text; border: 0;
+                            border-bottom: 1px solid transparent; padding: 2px 0; }
             QPlainTextEdit#expression { font: 17px 'Consolas'; }
             QPlainTextEdit#note { font-size: 15px; }
-            QPlainTextEdit:focus, QLineEdit:focus, QComboBox:focus { border: 1px solid $accent; }
-            QPushButton, QToolButton { background: $surface; color: $text; padding: 7px 12px; border: 1px solid $line; border-radius: 5px; }
+            QLineEdit, QComboBox { background: $paper; color: $text; border: 0;
+                                  border-bottom: 1px solid $line; padding: 3px 5px; }
+            QPlainTextEdit:focus, QLineEdit:focus, QComboBox:focus { border-bottom-color: $accent; }
+            QPushButton, QToolButton { background: $paper; color: $text; padding: 4px 7px; border: 1px solid $line; border-radius: 3px; }
             QPushButton:hover, QToolButton:hover { background: $hover; }
             QPushButton:disabled, QToolButton:disabled { color: $muted; }
-            QToolButton#ribbonCommand { padding: 4px 6px; border: 1px solid transparent; }
+            QToolButton#ribbonCommand { background: transparent; padding: 2px 1px; border: 1px solid transparent; }
             QToolButton#ribbonCommand:hover, QToolButton#ribbonCommand:checked, QToolButton#ribbonCommand:focus {
                 background: $hover; border-color: $line;
             }
-            QToolButton#groupHeader { background: $input; color: $text; border-left: 3px solid $accent;
-                                      border-radius: 0; padding: 5px 10px; }
-            QPushButton#cellRail { background: transparent; border: 0; border-left: 3px solid $line;
+            QToolButton#groupHeader { background: transparent; color: $muted; border: 0;
+                                      border-bottom: 1px solid $line; border-radius: 0; padding: 3px 5px; }
+            QToolButton#groupHeader:hover, QToolButton#groupHeader:focus { background: $hover; }
+            QPushButton#cellRail { background: transparent; border: 0; border-left: 1px solid $line;
                                    border-radius: 0; padding: 0; }
             QPushButton#cellRail:hover, QPushButton#cellRail:focus { background: $hover; }
-            QPushButton#cellRail[selected='true'] { border-left-color: $accent; }
-            QPushButton#cellNumber, QPushButton#copy { border: none; color: $muted; padding: 4px 2px; text-align: left; }
-            QToolBar { border: 0; border-bottom: 1px solid $line; spacing: 6px; padding: 7px 12px; }
-            QStatusBar { border-top: 1px solid $line; padding: 4px 10px; }
-        """.replace("$surface", colors["surface"]).replace("$bg", colors["bg"])
-            .replace("$input", colors["input"]).replace("$text", colors["text"])
+            QPushButton#cellRail[selected='true'] { border-left: 2px solid $accent; }
+            QPushButton#cellNumber, QPushButton#copy, QPushButton#pageCommand {
+                background: transparent; border: 0; color: $muted; padding: 2px 4px; text-align: left;
+            }
+            QPushButton#cellNumber:hover, QPushButton#copy:hover, QPushButton#pageCommand:hover,
+            QPushButton#cellNumber:focus, QPushButton#copy:focus, QPushButton#pageCommand:focus { background: $hover; }
+            QToolBar { background: $paper; border: 0; border-bottom: 1px solid $line; spacing: 4px; padding: 3px 0; }
+            QStatusBar { border-top: 1px solid $line; padding: 2px 8px; }
+        """.replace("$paper", colors["paper"]).replace("$chrome", colors["chrome"]).replace("$text", colors["text"])
             .replace("$muted", colors["muted"]).replace("$line", colors["line"])
             .replace("$accent", colors["accent"]).replace("$error", colors["error"])
             .replace("$hover", colors["hover"]))

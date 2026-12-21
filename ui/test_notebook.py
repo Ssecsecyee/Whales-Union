@@ -51,11 +51,10 @@ class NotebookTests(unittest.TestCase):
         self.app.processEvents()
         self.assertEqual(window.ribbon.columns, 2)
         buttons = {button.defaultAction(): button for button in window.ribbon.findChildren(QToolButton)}
-        for action in (window.save_action, window.math_action, window.plot3d_action,
-                       window.run_action, window.all_action, window.theme_action):
-            self.assertTrue(buttons[action].isVisible())
-            position = buttons[action].mapTo(window.ribbon, buttons[action].rect().center())
-            self.assertTrue(window.ribbon.rect().contains(position))
+        for button in buttons.values():
+            self.assertTrue(button.isVisible())
+            for corner in (button.rect().topLeft(), button.rect().bottomRight()):
+                self.assertTrue(window.ribbon.rect().contains(button.mapTo(window.ribbon, corner)))
         buttons[window.text_action].click()
         self.assertEqual(window.active.cell.kind, "text")
         self.assertFalse(buttons[window.run_action].isEnabled())
