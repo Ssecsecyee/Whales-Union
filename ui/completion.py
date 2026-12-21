@@ -1,0 +1,290 @@
+"""Qt completion and syntax highlighting for notebook expression editors."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from PySide6.QtCore import QEvent, QModelIndex, QObject, QRegularExpression, Qt, QTimer
+from PySide6.QtGui import QColor, QFont, QPalette, QStandardItem, QStandardItemModel
+from PySide6.QtGui import QSyntaxHighlighter, QTextCharFormat, QTextCursor
+from PySide6.QtWidgets import QApplication, QCompleter, QPlainTextEdit
+
+from commands import COMMAND_ARITIES, FUNCTION_ALIASES, command_name
+
+
+@dataclass(frozen=True)
+class CompletionEntry:
+    name: str
+    signature: str
+    help: str
+    opening: str
+
+
+COMMAND_HELP = {
+    "Expand": ("Expand[expr]", "다항식 전개"),
+    "Factor": ("Factor[expr] / Factor[expr,x]", "지정 변수의 다항식 인수분해"),
+    "Solve": ("Solve[eq,x]", "2차 이하 방정식의 실근 (등호 = 사용)"),
+    "D": ("D[expr,x]", "지정 변수로 미분"),
+    "Integrate": ("Integrate[expr,x] / Integrate[expr,{x,a,b}]", "부정적분 또는 정적분"),
+    "Plot": ("Plot[expr,{x,a,b}]", "2D 함수 그래프"),
+    "Plot3D": ("Plot3D[expr,{x,a,b},{y,c,d}]", "3D 함수 그래프"),
+}
+_FUNCTION_HELP = {
+    "sin": "사인", "cos": "코사인", "tan": "탄젠트",
+    "sqrt": "제곱근", "exp": "자연지수", "log": "자연로그", "abs": "절댓값",
+    "asin": "아크사인", "acos": "아크코사인", "atan": "아크탄젠트",
+}
+_FUNCTION_NAMES = {"arcsin": "ArcSin", "arccos": "ArcCos", "arctan": "ArcTan"}
+_FUNCTION_COMMANDS = {"D", "Integrate", "Plot", "Plot3D"}
+_PREFIX = re.compile(r"(?<!\w)[A-Za-z][A-Za-z0-9_]*$")
+_SUFFIX = re.compile(r"[A-Za-z0-9_]*")
+_ENTRY_ROLE = Qt.ItemDataRole.UserRole
+_ENTER = (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+
+
+def _functions(brackets: bool) -> list[CompletionEntry]:
+    opening, closing = ("[", "]") if brackets else ("(", ")")
+    entries = []
+    for alias, canonical in FUNCTION_ALIASES.items():
+        name = _FUNCTION_NAMES.get(alias, alias.capitalize()) if brackets else alias
+        entries.append(CompletionEntry(name, f"{name}{opening}expr{closing}",
+                                       _FUNCTION_HELP[canonical], opening))
+    return entries
+
+
+def completion_entries(before: str, *, commands: bool = True) -> list[CompletionEntry]:
+    """Return context-appropriate entries given source preceding the current word."""
+    command = command_name(before) if commands else None
+    if command is not None:
+        if command in _FUNCTION_COMMANDS and before.count("[") > before.count("]"):
+            return _functions(True)
+        return []
+
+    entries = _functions(False)
+    if commands and not before.strip():
+        entries.extend(CompletionEntry(name, *COMMAND_HELP[name], "[") for name in COMMAND_ARITIES)
+    return entries
+
+
+class SyntaxHighlighter(QSyntaxHighlighter):
+    """Color supported commands, function calls, constants, and mathematical tokens."""
+
+    def __init__(self, editor: QPlainTextEdit, *, commands: bool):
+        super().__init__(editor.document())
+        self.editor = editor
+        command_pattern = "|".join(map(re.escape, COMMAND_ARITIES))
+        functions = "|".join(map(re.escape, FUNCTION_ALIASES))
+        self.patterns = [
+            (r"[+*/^=,\-]", "operator"),
+            (r"[()\[\]{}]", "delimiter"),
+            (r"(?<![\w.])(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", "number"),
+            (r"\b(?:Pi|pi|E)\b", "constant"),
+            (rf"(?i:\b(?:{functions})\b)(?=\s*[\[(])", "function"),
+        ]
+        if commands:
+            self.patterns.append((rf"\b(?:{command_pattern})\b(?=\s*\[)", "command"))
+        self.refresh_palette()
+
+    def refresh_palette(self):
+        dark = self.editor.palette().color(QPalette.ColorRole.Base).lightness() < 128
+        colors = ({
+            "command": "#94c2ff", "function": "#8dd9b9", "constant": "#f2ca88",
+            "number": "#f2ca88", "operator": "#c0c9d6", "delimiter": "#b0baca",
+        } if dark else {
+            "command": "#21579a", "function": "#166e53", "constant": "#8c4e13",
+            "number": "#8c4e13", "operator": "#586b80", "delimiter": "#586b80",
+        })
+        self.rules = []
+        for pattern, category in self.patterns:
+            style = QTextCharFormat()
+            style.setForeground(QColor(colors[category]))
+            if category in ("command", "function"):
+                style.setFontWeight(QFont.Weight.DemiBold)
+            self.rules.append((QRegularExpression(pattern), style))
+        self.rehighlight()
+
+    def highlightBlock(self, text):
+        for pattern, style in self.rules:
+            matches = pattern.globalMatch(text)
+            while matches.hasNext():
+                match = matches.next()
+                self.setFormat(match.capturedStart(), match.capturedLength(), style)
+
+
+class CompletionController(QObject):
+    """Own one completer and highlighter for a math editor; never execute input."""
+
+    def __init__(self, editor: QPlainTextEdit, *, commands: bool):
+        super().__init__(editor)
+        self.editor = editor
+        self.commands = commands
+        self.composing = False
+        self.model = QStandardItemModel(self)
+        self.completer = QCompleter(self.model, self)
+        self.completer.setWidget(editor)
+        self.completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        self.completer.setCompletionRole(_ENTRY_ROLE)
+        self.completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        self.popup = self.completer.popup()
+        self.completer.activated[QModelIndex].connect(self._activate)
+        self.highlighter = SyntaxHighlighter(editor, commands=commands)
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(self.refresh)
+        editor.installEventFilter(self)
+        self.popup.installEventFilter(self)
+        editor.cursorPositionChanged.connect(self.popup.hide)
+        editor.textChanged.connect(self.popup.hide)
+
+    def _word(self) -> tuple[str, str, str]:
+        cursor = self.editor.textCursor()
+        if cursor.hasSelection():
+            return "", "", ""
+        left = QTextCursor(cursor)
+        left.movePosition(QTextCursor.MoveOperation.StartOfBlock, QTextCursor.MoveMode.KeepAnchor)
+        prefix = _PREFIX.search(left.selectedText())
+        if prefix is None:
+            return "", "", ""
+        before = QTextCursor(cursor)
+        before.movePosition(QTextCursor.MoveOperation.Left, QTextCursor.MoveMode.MoveAnchor,
+                            len(prefix[0]))
+        before.movePosition(QTextCursor.MoveOperation.Start, QTextCursor.MoveMode.KeepAnchor)
+        right = QTextCursor(cursor)
+        right.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
+        return prefix[0], before.selectedText().replace("\u2029", "\n"), right.selectedText()
+
+    def dismiss(self):
+        self.timer.stop()
+        self.popup.hide()
+
+    def refresh(self):
+        if self.composing or self.editor.isReadOnly() or not self.editor.hasFocus():
+            self.dismiss()
+            return
+        prefix, before, right = self._word()
+        if not prefix:
+            self.dismiss()
+            return
+        suffix = _SUFFIX.match(right)[0]
+        following = right[len(suffix):].lstrip()
+        opening = following[:1] if following.startswith(("[", "(")) else None
+        candidates = [entry for entry in completion_entries(before, commands=self.commands)
+                      if entry.name.lower().startswith(prefix.lower())
+                      and (opening is None or entry.opening == opening)]
+        self.model.clear()
+        for entry in sorted(candidates, key=lambda item: item.name.lower()):
+            item = QStandardItem(f"{entry.signature}  ·  {entry.help}")
+            item.setData(entry.name, _ENTRY_ROLE)
+            item.setData(entry.opening, _ENTRY_ROLE + 1)
+            item.setToolTip(f"{entry.signature}\n{entry.help}")
+            self.model.appendRow(item)
+        if not candidates:
+            self.dismiss()
+            return
+        self.completer.setCompletionPrefix(prefix)
+        self.completer.setCurrentRow(0)
+        rect = self.editor.cursorRect()
+        rect.moveTopLeft(self.editor.viewport().mapTo(self.editor, rect.topLeft()))
+        rect.setWidth(max(220, self.popup.sizeHintForColumn(0) +
+                          self.popup.verticalScrollBar().sizeHint().width()))
+        self.completer.complete(rect)
+        self.popup.setCurrentIndex(self.completer.completionModel().index(0, 0))
+
+    def _activate(self, index: QModelIndex):
+        if not index.isValid() or self.editor.isReadOnly() or self.composing:
+            self.dismiss()
+            return
+        name, opening = index.data(_ENTRY_ROLE), index.data(_ENTRY_ROLE + 1)
+        prefix, _, right = self._word()
+        if not prefix or not name.lower().startswith(prefix.lower()):
+            self.dismiss()
+            return
+        suffix = _SUFFIX.match(right)[0]
+        cursor = self.editor.textCursor()
+        cursor.beginEditBlock()
+        cursor.movePosition(QTextCursor.MoveOperation.Left, QTextCursor.MoveMode.MoveAnchor, len(prefix))
+        cursor.movePosition(QTextCursor.MoveOperation.Right, QTextCursor.MoveMode.KeepAnchor,
+                            len(prefix) + len(suffix))
+        if right[len(suffix):].lstrip().startswith(opening):
+            cursor.insertText(name)
+        else:
+            cursor.insertText(name + opening + ("]" if opening == "[" else ")"))
+            cursor.movePosition(QTextCursor.MoveOperation.Left)
+        cursor.endEditBlock()
+        self.editor.setTextCursor(cursor)
+        self.dismiss()
+
+    def eventFilter(self, watched, event):
+        kind = event.type()
+        if watched is self.editor and kind == QEvent.Type.InputMethod:
+            self.composing = bool(event.preeditString())
+            self.dismiss()
+        elif watched is self.editor and kind == QEvent.Type.PaletteChange:
+            self.highlighter.refresh_palette()
+        elif watched is self.editor and kind == QEvent.Type.FocusOut:
+            if event.reason() != Qt.FocusReason.PopupFocusReason:
+                self.composing = False
+                self.dismiss()
+        elif watched is self.editor and kind in (QEvent.Type.ReadOnlyChange, QEvent.Type.Hide):
+            self.dismiss()
+
+        if kind not in (QEvent.Type.KeyPress, QEvent.Type.ShortcutOverride):
+            return False
+        key = event.key()
+        modifiers = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+        popup_visible = self.popup.isVisible()
+        accept_key = modifiers == Qt.KeyboardModifier.NoModifier and key in (*_ENTER, Qt.Key.Key_Tab)
+        escape_key = modifiers == Qt.KeyboardModifier.NoModifier and key == Qt.Key.Key_Escape
+        if kind == QEvent.Type.ShortcutOverride:
+            if popup_visible and (accept_key or escape_key):
+                event.accept()
+                return True
+            if popup_visible and (modifiers & (Qt.KeyboardModifier.ControlModifier |
+                                               Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier)):
+                self.dismiss()
+            return False
+
+        if popup_visible and accept_key:
+            index = self.popup.currentIndex()
+            self._activate(index if index.isValid() else self.completer.completionModel().index(0, 0))
+            return True
+        if popup_visible and escape_key:
+            self.dismiss()
+            return True
+        if popup_visible and modifiers == Qt.KeyboardModifier.NoModifier and key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+            model = self.completer.completionModel()
+            current = self.popup.currentIndex().row()
+            offset = 1 if key == Qt.Key.Key_Down else -1
+            row = max(0, min(current + offset, model.rowCount() - 1))
+            self.popup.setCurrentIndex(model.index(row, 0))
+            self.popup.scrollTo(self.popup.currentIndex())
+            return True
+        if popup_visible and (key in (*_ENTER, Qt.Key.Key_Tab, Qt.Key.Key_Backtab)
+                              or modifiers & (Qt.KeyboardModifier.ControlModifier |
+                                              Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier)):
+            self.dismiss()
+            if watched is self.popup:
+                QApplication.sendEvent(self.editor, event)
+                return True
+            return False
+        if watched is self.editor and not self.composing and not self.editor.isReadOnly():
+            if modifiers in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.ShiftModifier):
+                if re.fullmatch(r"[A-Za-z0-9_]", event.text()) or key == Qt.Key.Key_Backspace:
+                    self.timer.start(0)
+                elif key not in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+                    self.dismiss()
+        return False
+
+
+def attach(editor: QPlainTextEdit, *, enabled: bool = True, commands: bool = True) -> CompletionController | None:
+    """Attach once to an expression editor; use enabled=False for a plain text cell.
+
+    Use commands=False for a legacy graph editor with native function syntax.
+    The returned controller is owned by the editor and can be dismissed before
+    external UI actions. No changes to the editor's keyPressEvent are required.
+    """
+    if not enabled:
+        return None
+    controller = editor.findChild(CompletionController)
+    return controller if controller is not None else CompletionController(editor, commands=commands)
