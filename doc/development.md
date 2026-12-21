@@ -110,7 +110,7 @@ $buildPython = 'build/windows-bundle-venv/Scripts/python.exe'
     --boost-license 'C:\path\to\boost\LICENSE_1_0.txt'
 ```
 
-Python 배포본의 라이선스 파일명이 다르면 `--python-license`로 지정한다. 빌드 결과는 `dist/Whales-Union-v<버전>-windows-x64.zip`이다. 압축을 풀고 `Whales Union.exe`를 실행한다. 함께 포함된 `_internal` 폴더에는 Python, Qt, Matplotlib, 글꼴과 연산 DLL이 들어 있다. 소스, 개발 환경 및 Docker 없이 실행할 수 있다.
+Python 배포본의 라이선스 파일명이 다르면 `--python-license`로 지정한다. 빌드 결과는 `dist/Whales-Union-v<버전>-windows-x64.zip`이다. 압축을 풀고 `Whales Union.exe`를 실행한다. 실행 파일에는 `ui/assets/icons/whales-union.ico`가 내장된다. 함께 포함된 `_internal` 폴더에는 Python, Qt, Matplotlib, 글꼴과 연산 DLL 및 `assets/`의 브랜드 자산과 아이콘이 들어 있다. 소스, 개발 환경 및 Docker 없이 실행할 수 있다.
 
 `VERSION`은 앱 파일 버전과 배포 ZIP 이름에 사용한다. 릴리스 검증 뒤 동일 소스 커밋에 `v<버전>` 태그를 부여한다. 배포 후보는 별도 `release/<버전>` 브랜치에서 관리할 수 있다. 테스트 시 ZIP을 다른 폴더에 풀고 외부 Python 및 연산 DLL 경로 없이 앱 실행, 수식 계산, 그래프 표시, 문서 저장·열기를 확인한다.
 
