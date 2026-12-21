@@ -10,7 +10,8 @@ from whales_union import Operation, Result, Status
 
 
 FORMAT = "whales-union-notebook"
-VERSION = 1
+VERSION = 2
+PLOT_KINDS = ("plot2d", "plot3d")
 
 OPERATIONS = {
     Operation.EXPAND: "전개",
@@ -89,6 +90,9 @@ class Cell:
     lower: str = "0"
     upper: str = "1"
     output: Output | None = None
+    y_lower: str = "-5"
+    y_upper: str = "5"
+    plot_ready: bool = False
 
     def evaluate(self, engine) -> Output:
         operation = Operation[self.operation]
@@ -100,15 +104,24 @@ class Cell:
         ))
 
     @classmethod
-    def from_dict(cls, data: dict) -> Cell:
+    def from_dict(cls, data: dict, version: int) -> Cell:
         kind, operation = string(data["kind"]), string(data["operation"])
-        if kind not in ("math", "text") or operation not in Operation.__members__:
+        kinds = ("math", "text", *PLOT_KINDS) if version == VERSION else ("math", "text")
+        if kind not in kinds or operation not in Operation.__members__:
             raise ValueError("지원하지 않는 셀 종류 또는 연산입니다.")
         output = data["output"]
+        plot_fields = {}
+        if kind in PLOT_KINDS:
+            plot_ready = data["plot_ready"]
+            if type(plot_ready) is not bool:
+                raise ValueError("그래프 결과 상태가 올바르지 않습니다.")
+            plot_fields = dict(y_lower=string(data["y_lower"]), y_upper=string(data["y_upper"]),
+                               plot_ready=plot_ready)
         return cls(
             kind, string(data["text"]), operation, string(data["variable"]),
             string(data["lower"]), string(data["upper"]),
-            Output.from_dict(output) if output is not None and kind == "math" else None,
+            Output.from_dict(output) if output is not None and kind != "text" else None,
+            **plot_fields,
         )
 
 
@@ -120,8 +133,9 @@ def encode(cells: list[Cell]) -> bytes:
 def load(path: Path) -> list[Cell]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        if data["format"] != FORMAT or type(data["version"]) is not int or data["version"] != VERSION:
+        version = data["version"]
+        if data["format"] != FORMAT or type(version) is not int or version not in (1, VERSION):
             raise ValueError("지원하지 않는 노트북 형식 또는 버전입니다.")
-        return [Cell.from_dict(cell) for cell in items(data["cells"])]
+        return [Cell.from_dict(cell, version) for cell in items(data["cells"])]
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise ValueError(f"노트북 문서가 올바르지 않습니다. {exc}") from exc

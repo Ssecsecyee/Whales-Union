@@ -96,7 +96,7 @@ class NotebookTests(unittest.TestCase):
         self.assertEqual(math_html("2^3^2"), "2^3^2")
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "invalid.wun"
-            path.write_text('{"format":"whales-union-notebook","version":2,"cells":[]}', encoding="utf-8")
+            path.write_text('{"format":"whales-union-notebook","version":3,"cells":[]}', encoding="utf-8")
             with self.assertRaises(ValueError):
                 load(path)
 

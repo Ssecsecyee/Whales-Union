@@ -1,0 +1,39 @@
+{
+  "format": "whales-union-notebook",
+  "version": 2,
+  "cells": [
+    {
+      "kind": "plot2d",
+      "text": "sin(x)",
+      "operation": "EXPAND_STEPS",
+      "variable": "x",
+      "lower": "-6.28",
+      "upper": "6.28",
+      "output": null,
+      "y_lower": "-5",
+      "y_upper": "5",
+      "plot_ready": false
+    },
+    {
+      "kind": "plot3d",
+      "text": "sin(x)*cos(y)",
+      "operation": "EXPAND_STEPS",
+      "variable": "x",
+      "lower": "-5",
+      "upper": "5",
+      "output": null,
+      "y_lower": "-5",
+      "y_upper": "5",
+      "plot_ready": false
+    },
+    {
+      "kind": "math",
+      "text": "(x+1)^2",
+      "operation": "EXPAND_STEPS",
+      "variable": "x",
+      "lower": "0",
+      "upper": "1",
+      "output": null
+    }
+  ]
+}

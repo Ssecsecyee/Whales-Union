@@ -6,19 +6,26 @@ import argparse
 import sys
 from copy import deepcopy
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QIODevice, QSaveFile, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QAction, QCloseEvent, QFont, QKeySequence, QPalette, QColor
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-    QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
+    QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
     QToolBar, QVBoxLayout, QWidget,
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bindings" / "python"))
 from whales_union import Engine, Operation
-from notebook import Cell, Output, OPERATIONS, VARIABLE_OPERATIONS, encode, load
+from notebook import Cell, Output, OPERATIONS, PLOT_KINDS, VARIABLE_OPERATIONS, encode, load
 from formula import FormulaLabel, FormulaRenderer, math_html
+
+if TYPE_CHECKING:
+    from plot import PlotData
+
+
+CELL_NAMES = {"math": "수식", "text": "텍스트", "plot2d": "2D 그래프", "plot3d": "3D 그래프"}
 
 
 def label(text: str, name: str = "", *, rich: bool = False) -> QLabel:
@@ -44,9 +51,16 @@ class EngineThread(QThread):
         for index, cell in self.requests:
             self.started_cell.emit(index)
             try:
-                if engine is None:
-                    engine = Engine(self.library)
-                output = cell.evaluate(engine)
+                if cell.kind in PLOT_KINDS:
+                    from plot import sample_plot
+
+                    output = sample_plot(cell)
+                else:
+                    if engine is None:
+                        engine = Engine(self.library)
+                    output = cell.evaluate(engine)
+            except ValueError as exc:
+                output = Output("INVALID_REQUEST", error=str(exc))
             except Exception as exc:
                 output = Output("INTERNAL_ERROR", error=str(exc))
             self.evaluated.emit(index, output)
@@ -78,6 +92,8 @@ class CellWidget(QFrame):
     def __init__(self, cell: Cell, number: int, renderer: FormulaRenderer):
         super().__init__()
         self.cell = cell
+        self.is_plot = cell.kind in PLOT_KINDS
+        self.plot_widget = None
         self.renderer = renderer
         self.setObjectName("cell")
         self.setProperty("selected", False)
@@ -100,7 +116,8 @@ class CellWidget(QFrame):
         self.controls = QWidget()
         control_layout = QHBoxLayout(self.controls)
         control_layout.setContentsMargins(0, 0, 0, 0)
-        control_layout.addWidget(label("연산", "muted"))
+        self.operation_label = label("연산", "muted")
+        control_layout.addWidget(self.operation_label)
         self.operation = QComboBox()
         for operation, caption in OPERATIONS.items():
             self.operation.addItem(caption, operation.name)
@@ -110,25 +127,38 @@ class CellWidget(QFrame):
         self.variable = QLineEdit(cell.variable)
         self.variable.setFixedWidth(64)
         self.variable.setAccessibleName("연산 변수")
-        self.lower_label, self.upper_label = label("하한", "muted"), label("상한", "muted")
+        self.lower_label = label("x 최솟값" if self.is_plot else "하한", "muted")
+        self.upper_label = label("x 최댓값" if self.is_plot else "상한", "muted")
         self.lower, self.upper = QLineEdit(cell.lower), QLineEdit(cell.upper)
         for widget in (self.lower, self.upper):
             widget.setFixedWidth(76)
-        self.lower.setAccessibleName("적분 하한")
-        self.upper.setAccessibleName("적분 상한")
+        self.lower.setAccessibleName(self.lower_label.text())
+        self.upper.setAccessibleName(self.upper_label.text())
         for widget in (self.variable_label, self.variable, self.lower_label, self.lower, self.upper_label, self.upper):
+            control_layout.addWidget(widget)
+        self.y_lower, self.y_upper = QLineEdit(cell.y_lower), QLineEdit(cell.y_upper)
+        for title, widget in (("y 최솟값", self.y_lower), ("y 최댓값", self.y_upper)):
+            caption = label(title, "muted")
+            caption.setVisible(cell.kind == "plot3d")
+            widget.setVisible(cell.kind == "plot3d")
+            widget.setFixedWidth(65)
+            widget.setAccessibleName(title)
+            control_layout.addWidget(caption)
             control_layout.addWidget(widget)
         control_layout.addStretch()
         self.layout.addWidget(self.controls)
 
-        self.editor = ExpressionEditor(cell.text) if cell.kind == "math" else QPlainTextEdit(cell.text)
+        self.editor = QPlainTextEdit(cell.text) if cell.kind == "text" else ExpressionEditor(cell.text)
         if isinstance(self.editor, ExpressionEditor):
             self.editor.execute_requested.connect(self.execute_requested)
             self.editor.execute_all_requested.connect(self.execute_all_requested)
-        self.editor.setObjectName("expression" if cell.kind == "math" else "note")
-        self.editor.setPlaceholderText("수식을 입력하세요 (예: (x+1)^3)" if cell.kind == "math" else "설명이나 메모를 작성하세요")
-        self.editor.setAccessibleName("수식 입력" if cell.kind == "math" else "텍스트 입력")
-        self.editor.setFixedHeight(72 if cell.kind == "math" else 104)
+        self.editor.setObjectName("note" if cell.kind == "text" else "expression")
+        self.editor.setPlaceholderText({
+            "math": "수식을 입력하세요 (예: (x+1)^3)", "text": "설명이나 메모를 작성하세요",
+            "plot2d": "y = f(x)  예: sin(x)", "plot3d": "z = f(x, y)  예: sin(x)*cos(y)",
+        }[cell.kind])
+        self.editor.setAccessibleName(CELL_NAMES[cell.kind] + " 입력")
+        self.editor.setFixedHeight(104 if cell.kind == "text" else 72)
         self.layout.addWidget(self.editor)
 
         self.output_box = QWidget()
@@ -137,19 +167,19 @@ class CellWidget(QFrame):
         self.output_layout.setSpacing(7)
         self.layout.addWidget(self.output_box)
         self.output_box.hide()
-        self.rendered_output: Output | None = None
+        self.rendered_output: Output | PlotData | None = None
         self.steps_button: QPushButton | None = None
         self.steps_box: QWidget | None = None
-        self.controls.setVisible(cell.kind == "math")
+        self.controls.setVisible(cell.kind != "text")
         self.update_controls()
         self.render_output()
         self.editor.textChanged.connect(self.update_input)
         self.operation.currentIndexChanged.connect(self.update_input)
-        for widget in (self.variable, self.lower, self.upper):
+        for widget in (self.variable, self.lower, self.upper, self.y_lower, self.y_upper):
             widget.textChanged.connect(self.update_input)
 
     def set_number(self, number: int):
-        self.select_button.setText(f"{number:02d}  ·  {'수식' if self.cell.kind == 'math' else '텍스트'}")
+        self.select_button.setText(f"{number:02d}  ·  {CELL_NAMES[self.cell.kind]}")
 
     def set_selected(self, selected: bool):
         self.setProperty("selected", selected)
@@ -158,11 +188,13 @@ class CellWidget(QFrame):
         self.update()
 
     def update_controls(self):
+        self.operation_label.setVisible(not self.is_plot)
+        self.operation.setVisible(not self.is_plot)
         operation = Operation[self.operation.currentData()]
         for widget in (self.variable_label, self.variable):
-            widget.setVisible(operation in VARIABLE_OPERATIONS)
+            widget.setVisible(not self.is_plot and operation in VARIABLE_OPERATIONS)
         for widget in (self.lower_label, self.lower, self.upper_label, self.upper):
-            widget.setVisible(operation == Operation.DEFINITE_INTEGRAL)
+            widget.setVisible(self.is_plot or operation == Operation.DEFINITE_INTEGRAL)
 
     def update_input(self):
         self.cell.text = self.editor.toPlainText()
@@ -170,6 +202,9 @@ class CellWidget(QFrame):
         self.cell.variable = self.variable.text()
         self.cell.lower = self.lower.text()
         self.cell.upper = self.upper.text()
+        self.cell.y_lower = self.y_lower.text()
+        self.cell.y_upper = self.y_upper.text()
+        self.cell.plot_ready = False
         self.cell.output = None
         self.update_controls()
         self.render_output()
@@ -181,15 +216,17 @@ class CellWidget(QFrame):
         self.controls.setEnabled(not busy)
 
     def begin_run(self):
-        self.state.setText("실행 대기 · 이전 결과" if self.cell.output is not None else "실행 대기")
+        self.state.setText("실행 대기 · 이전 결과" if self.rendered_output is not None else "실행 대기")
 
     def formula(self, expression: str, *, name="step", points=12) -> FormulaLabel:
         calculus = Operation[self.cell.operation] >= Operation.NORMALIZE_CALCULUS
         return FormulaLabel(expression, self.renderer, calculus=calculus, name=name, points=points)
 
-    def render_output(self, *, expand_steps=False):
-        output = self.cell.output
-        is_error = output is not None and (output.error or output.status in ("INVALID_REQUEST", "ENGINE_ERROR", "INTERNAL_ERROR"))
+    def render_output(self, *, expand_steps=False, plot: PlotData | None = None):
+        output = self.cell.output if plot is None else plot
+        is_error = isinstance(output, Output) and (
+            output.error or output.status in ("INVALID_REQUEST", "ENGINE_ERROR", "INTERNAL_ERROR")
+        )
         self.state.setText("" if output is None else "평가 완료")
         if is_error:
             self.state.setText("오류")
@@ -205,12 +242,20 @@ class CellWidget(QFrame):
             widget.hide()
             widget.deleteLater()
         self.rendered_output = output
+        self.plot_widget = None
         self.steps_button = None
         self.steps_box = None
         if output is None:
             return
         if is_error:
             self.output_layout.addWidget(label(output.error or output.status, "error"))
+            self.output_box.show()
+            return
+        if plot is not None:
+            from plot_widget import PlotWidget
+
+            self.plot_widget = PlotWidget(plot)
+            self.output_layout.addWidget(self.plot_widget)
             self.output_box.show()
             return
 
@@ -278,7 +323,7 @@ class NotebookWindow(QMainWindow):
         self.dirty = False
         self.formula_renderer = FormulaRenderer(self)
         self.worker: EngineThread | None = None
-        self.pending_results: list[tuple[int, Output]] = []
+        self.pending_results: list[tuple[int, Output | PlotData]] = []
         self.engine_finished = False
         self.result_timer = QTimer(self)
         self.result_timer.setSingleShot(True)
@@ -317,6 +362,11 @@ class NotebookWindow(QMainWindow):
             button = QPushButton(caption)
             button.clicked.connect(lambda _, value=kind: self.add_cell(Cell(kind=value)))
             add_row.addWidget(button)
+        graph_button = QPushButton("+ 그래프")
+        graph_menu = QMenu(graph_button)
+        graph_menu.addActions([self.plot2d_action, self.plot3d_action])
+        graph_button.setMenu(graph_menu)
+        add_row.addWidget(graph_button)
         add_row.addStretch()
         self.add_buttons = add_row
         content_layout.addLayout(add_row)
@@ -347,6 +397,8 @@ class NotebookWindow(QMainWindow):
         self.save_as_action = self.action("다른 이름으로 저장…", self.save_as, "Ctrl+Shift+S")
         self.math_action = self.action("+ 수식 셀", lambda: self.add_cell(Cell()), "Ctrl+M")
         self.text_action = self.action("+ 텍스트 셀", lambda: self.add_cell(Cell(kind="text")), "Ctrl+T")
+        self.plot2d_action = self.action("2D 그래프", lambda: self.add_plot("plot2d"))
+        self.plot3d_action = self.action("3D 그래프", lambda: self.add_plot("plot3d"))
         self.delete_action = self.action("셀 삭제", self.delete_cell)
         self.run_action = self.action("▶ 실행", self.run_selected, "Shift+Return")
         self.run_action.setShortcuts([QKeySequence("Shift+Return"), QKeySequence("Shift+Enter")])
@@ -357,7 +409,8 @@ class NotebookWindow(QMainWindow):
         file_menu = self.menuBar().addMenu("파일")
         file_menu.addActions([self.new_action, self.open_action, self.save_action, self.save_as_action])
         cell_menu = self.menuBar().addMenu("셀")
-        cell_menu.addActions([self.math_action, self.text_action, self.delete_action])
+        cell_menu.addActions([self.math_action, self.text_action, self.plot2d_action,
+                              self.plot3d_action, self.delete_action])
         self.menuBar().addMenu("실행").addActions([self.run_action, self.all_action])
         self.menuBar().addMenu("보기").addAction(theme)
         toolbar = QToolBar("노트북 도구 모음")
@@ -370,7 +423,8 @@ class NotebookWindow(QMainWindow):
         toolbar.addSeparator()
         toolbar.addActions([self.run_action, self.all_action])
         self.mutating_actions = [self.new_action, self.open_action, self.save_action, self.save_as_action,
-                                 self.math_action, self.text_action, self.delete_action, self.run_action, self.all_action]
+                                 self.math_action, self.text_action, self.plot2d_action, self.plot3d_action,
+                                 self.delete_action, self.run_action, self.all_action]
 
     def set_theme(self, dark: bool):
         self.dark = dark
@@ -416,6 +470,9 @@ class NotebookWindow(QMainWindow):
         for widget in self.findChildren(FormulaLabel):
             if widget.mask is not None:
                 widget.refresh(QColor(colors["text"]))
+        for widget in self.cells:
+            if widget.plot_widget is not None:
+                widget.plot_widget.apply_palette()
 
     def focus_changed(self, _old, widget):
         while widget is not None:
@@ -451,6 +508,10 @@ class NotebookWindow(QMainWindow):
             self.scroll.ensureWidgetVisible(widget)
         self.update_title()
 
+    def add_plot(self, kind: str):
+        example = "sin(x)" if kind == "plot2d" else "sin(x)*cos(y)"
+        self.add_cell(Cell(kind=kind, text=example, lower="-6.28", upper="6.28"))
+
     def delete_cell(self):
         if self.active is None or self.worker is not None:
             return
@@ -458,6 +519,7 @@ class NotebookWindow(QMainWindow):
         widget = self.cells.pop(index)
         self.active = None
         self.cell_layout.removeWidget(widget)
+        widget.hide()
         widget.deleteLater()
         for number, cell in enumerate(self.cells, 1):
             cell.set_number(number)
@@ -472,21 +534,21 @@ class NotebookWindow(QMainWindow):
         for action in self.mutating_actions:
             action.setEnabled(idle)
         self.delete_action.setEnabled(idle and self.active is not None)
-        self.run_action.setEnabled(idle and self.active is not None and self.active.cell.kind == "math")
-        self.all_action.setEnabled(idle and any(widget.cell.kind == "math" for widget in self.cells))
+        self.run_action.setEnabled(idle and self.active is not None and self.active.cell.kind != "text")
+        self.all_action.setEnabled(idle and any(widget.cell.kind != "text" for widget in self.cells))
         for index in range(self.add_buttons.count()):
             widget = self.add_buttons.itemAt(index).widget()
             if widget is not None:
                 widget.setEnabled(idle)
 
     def run_selected(self):
-        if self.active is not None and self.active.cell.kind == "math":
+        if self.active is not None and self.active.cell.kind != "text":
             self.run([self.cells.index(self.active)])
 
     def run_all(self):
-        self.run([index for index, widget in enumerate(self.cells) if widget.cell.kind == "math"])
+        self.run([index for index, widget in enumerate(self.cells) if widget.cell.kind != "text"])
 
-    def run(self, indices: list[int]):
+    def run(self, indices: list[int], *, mark_dirty=True):
         if self.worker is not None or not indices:
             return
         requests = [(index, deepcopy(self.cells[index].cell)) for index in indices]
@@ -500,15 +562,16 @@ class NotebookWindow(QMainWindow):
         for widget in self.cells:
             widget.set_busy(True)
         self.update_actions()
-        self.mark_dirty()
+        if mark_dirty:
+            self.mark_dirty()
         self.worker.start()
 
     def cell_started(self, index: int):
         widget = self.cells[index]
-        widget.state.setText("실행 중… · 이전 결과" if widget.cell.output is not None else "실행 중…")
+        widget.state.setText("실행 중… · 이전 결과" if widget.rendered_output is not None else "실행 중…")
         self.statusBar().showMessage(f"셀 {index + 1} 실행 중…")
 
-    def cell_finished(self, index: int, output: Output):
+    def cell_finished(self, index: int, output: Output | PlotData):
         self.pending_results.append((index, output))
         if not self.result_timer.isActive():
             self.result_timer.start(10)
@@ -521,7 +584,9 @@ class NotebookWindow(QMainWindow):
     def flush_results(self):
         # Coalesce queued results, then return control to Qt between bounded batches.
         limit = 16
-        if all(self.cells[index].rendered_output == output for index, output in self.pending_results):
+        if any(self.cells[index].is_plot for index, _ in self.pending_results):
+            limit = 2
+        elif all(self.cells[index].rendered_output == output for index, output in self.pending_results):
             limit = len(self.pending_results)
         batch = self.pending_results[:limit]
         del self.pending_results[:len(batch)]
@@ -529,8 +594,19 @@ class NotebookWindow(QMainWindow):
             expand_steps = len(self.worker.requests) == 1
             for index, output in batch:
                 widget = self.cells[index]
-                widget.cell.output = output
-                widget.render_output(expand_steps=expand_steps)
+                if isinstance(output, Output):
+                    widget.cell.output = output
+                    widget.cell.plot_ready = False
+                    widget.render_output(expand_steps=expand_steps)
+                else:
+                    try:
+                        widget.cell.output = None
+                        widget.render_output(plot=output)
+                        widget.cell.plot_ready = True
+                    except Exception as exc:
+                        widget.cell.plot_ready = False
+                        widget.cell.output = Output("INTERNAL_ERROR", error=str(exc))
+                        widget.render_output()
         if self.pending_results:
             self.result_timer.start(0)
         elif self.engine_finished:
@@ -558,6 +634,7 @@ class NotebookWindow(QMainWindow):
         self.active = None
         for widget in self.cells:
             self.cell_layout.removeWidget(widget)
+            widget.hide()
             widget.deleteLater()
         self.cells.clear()
         self.path, self.dirty = path, False
@@ -591,12 +668,15 @@ class NotebookWindow(QMainWindow):
             self.open_path(Path(filename))
 
     def open_path(self, path: Path):
+        if self.worker is not None:
+            return False
         try:
             cells = load(path)
         except (OSError, ValueError) as exc:
             QMessageBox.critical(self, "열기 실패", str(exc))
             return False
         self.reset_document(cells, path)
+        self.run([index for index, cell in enumerate(cells) if cell.plot_ready], mark_dirty=False)
         return True
 
     def save_document(self) -> bool:
