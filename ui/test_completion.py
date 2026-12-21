@@ -12,24 +12,26 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPlainTextEdit, QVBoxLayout, QWidget
 
 from main import ExpressionEditor, NotebookWindow
+from advanced_commands import ADVANCED_GRAPH_COMMANDS, _OPTIONS_BY_KIND, parse_advanced_command
 from commands import COMMAND_ARITIES, FUNCTION_ALIASES, parse_command
 from completion import COMMAND_HELP, attach, completion_entries
+from plot import COLOR_MAPS, LINE_COLORS, LINE_STYLES, PlotStyle
 
 
 class CatalogTests(unittest.TestCase):
     def test_context_and_parser_catalog_agree(self):
         root = completion_entries("")
         commands = {entry.name for entry in root if entry.opening == "["}
-        self.assertEqual(commands, set(COMMAND_ARITIES))
+        self.assertEqual(commands, set(COMMAND_ARITIES) | set(ADVANCED_GRAPH_COMMANDS))
         self.assertEqual(commands, set(COMMAND_HELP))
         self.assertEqual({entry.name for entry in root if entry.opening == "("}, set(FUNCTION_ALIASES))
         self.assertTrue(all(entry.signature and entry.help for entry in root))
 
-        for command in ("D", "Integrate", "Plot", "Plot3D"):
+        for command in ("D", "Integrate", "Plot", "Plot3D", *ADVANCED_GRAPH_COMMANDS):
             functions = completion_entries(command + "[")
             self.assertEqual({entry.name.lower() for entry in functions}, set(FUNCTION_ALIASES))
             self.assertTrue(all(entry.opening == "[" for entry in functions))
-        for command in ("Expand", "Factor", "Solve", "DensityPlot"):
+        for command in ("Expand", "Factor", "Solve", "UnknownPlot"):
             self.assertEqual(completion_entries(command + "["), [])
         self.assertEqual(completion_entries("D[x,x] + "), [])
         self.assertTrue(all(entry.opening == "(" for entry in completion_entries("x+")))
@@ -40,6 +42,31 @@ class CatalogTests(unittest.TestCase):
             with self.subTest(name=entry.name):
                 request = parse_command(f"Plot[{entry.name}[x],{{x,0,1}}]")
                 self.assertEqual(request.text, FUNCTION_ALIASES[entry.name.lower()] + "(x)")
+
+    def test_advanced_signatures_and_style_examples_execute_with_parser(self):
+        sources = {
+            "ParametricPlot": ("{Cos[t],Sin[t]},{t,0,Pi}", "{fx,fy},{t,a,b}"),
+            "ParametricPlot3D": ("{Cos[t],Sin[t],t},{t,0,Pi}", "{fx,fy,fz},{t,a,b}"),
+            "DensityPlot": ("Sin[x]*Cos[y],{x,-1,1},{y,-1,1}", "expr,{x,a,b},{y,c,d}"),
+            "ContourPlot": ("x^2+y^2,{x,-1,1},{y,-1,1}", "expr,{x,a,b},{y,c,d}"),
+        }
+        for entry in completion_entries(""):
+            if entry.name not in ADVANCED_GRAPH_COMMANDS:
+                self.assertFalse(entry.details)
+                continue
+            with self.subTest(command=entry.name):
+                kind = ADVANCED_GRAPH_COMMANDS[entry.name][0]
+                arguments, signature = sources[entry.name]
+                self.assertEqual(entry.signature, f"{entry.name}[{signature}]")
+                examples = [line.split(" (", 1)[0] for line in entry.details.splitlines()[1:]]
+                self.assertEqual({example.split("->")[0] for example in examples}, _OPTIONS_BY_KIND[kind])
+                spec = parse_advanced_command(f"{entry.name}[{arguments},{','.join(examples)}]")
+                self.assertEqual(spec.kind, kind)
+                self.assertEqual(spec.style, PlotStyle())
+                for option, choices in (("ColorMap", COLOR_MAPS), ("LineColor", LINE_COLORS),
+                                        ("LineStyle", LINE_STYLES)):
+                    if option in _OPTIONS_BY_KIND[kind]:
+                        self.assertIn(", ".join(choices), entry.details)
 
 
 class CompletionQtTests(unittest.TestCase):
@@ -86,6 +113,34 @@ class CompletionQtTests(unittest.TestCase):
         self.assertFalse(self.controller.popup.isVisible())
         QTest.keyClick(self.editor, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
         self.assertEqual(self.editor.toPlainText(), "Plot[Si]")
+
+    def test_advanced_command_prefixes_and_style_help_in_popup(self):
+        for prefix, command, option in (
+            ("Par", "ParametricPlot3D", 'LineColor->"blue"'),
+            ("Den", "DensityPlot", 'ColorMap->"viridis"'),
+            ("Cont", "ContourPlot", "Levels->12"),
+        ):
+            with self.subTest(command=command):
+                self.editor.setPlainText("")
+                self.editor.setFocus()
+                self.type_text(prefix)
+                popup = self.controller.popup
+                self.assertTrue(popup.isVisible())
+                if prefix == "Par":
+                    self.assertEqual(self.controller.completer.completionCount(), 2)
+                    QTest.keyClick(self.editor, Qt.Key.Key_Down)
+                current = popup.currentIndex()
+                self.assertTrue(current.data().startswith(command + "["))
+                self.assertIn(option, current.data(Qt.ItemDataRole.ToolTipRole))
+                QTest.keyClick(self.editor, Qt.Key.Key_Tab)
+                self.assertEqual(self.editor.toPlainText(), command + "[]")
+                self.assertEqual(self.editor.textCursor().position(), len(command) + 1)
+                coordinate_list = "{" if command.startswith("Parametric") else ""
+                self.type_text(coordinate_list)
+                self.type_text("Si")
+                self.assertTrue(popup.isVisible())
+                QTest.keyClick(self.editor, Qt.Key.Key_Return)
+                self.assertEqual(self.editor.toPlainText(), command + "[" + coordinate_list + "Sin[]]")
 
     def test_existing_delimiter_and_word_suffix_are_preserved(self):
         self.editor.setPlainText("Plot[SiCos[x],{x,0,1}]")
@@ -199,6 +254,13 @@ class CompletionQtTests(unittest.TestCase):
         dark = [color_at(source.index(token)) for token in ("Plot", "Sin", "Pi", "2")]
         self.assertNotEqual(light, dark)
         self.assertEqual(self.editor.toPlainText(), source)
+        advanced = "ContourPlot[Sin[x],{x,0,Pi},{y,0,2},Levels->12]"
+        self.editor.setPlainText(advanced)
+        highlighter.rehighlight()
+        self.app.processEvents()
+        self.assertEqual(color_at(advanced.index("ContourPlot")), dark[0])
+        self.assertEqual(color_at(advanced.index("Levels")), dark[2])
+        self.assertEqual(self.editor.toPlainText(), advanced)
 
     def test_notebook_shift_enter_shortcuts_with_popup_open(self):
         window = NotebookWindow()
