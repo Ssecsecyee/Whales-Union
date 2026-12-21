@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt, QElapsedTimer
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QToolButton
 
 from main import NotebookWindow, math_html
 from notebook import Cell, load
@@ -41,6 +41,30 @@ class NotebookTests(unittest.TestCase):
         while self.window.worker is not None and elapsed.elapsed() < 10000:
             QTest.qWait(10)
         self.assertIsNone(self.window.worker)
+
+    def test_ribbon_shared_actions_and_compact_layout(self):
+        window = self.window
+        window.resize(1320, 800)
+        self.app.processEvents()
+        self.assertEqual(window.ribbon.columns, 4)
+        window.resize(680, 560)
+        self.app.processEvents()
+        self.assertEqual(window.ribbon.columns, 2)
+        buttons = {button.defaultAction(): button for button in window.ribbon.findChildren(QToolButton)}
+        for action in (window.save_action, window.math_action, window.plot3d_action,
+                       window.run_action, window.all_action, window.theme_action):
+            self.assertTrue(buttons[action].isVisible())
+            position = buttons[action].mapTo(window.ribbon, buttons[action].rect().center())
+            self.assertTrue(window.ribbon.rect().contains(position))
+        buttons[window.text_action].click()
+        self.assertEqual(window.active.cell.kind, "text")
+        self.assertFalse(buttons[window.run_action].isEnabled())
+        window.cells[0].cell_rail.click()
+        self.assertIs(window.active, window.cells[0])
+        self.assertTrue(buttons[window.run_action].isEnabled())
+        buttons[window.theme_action].click()
+        self.assertTrue(window.dark)
+        self.assertTrue(window.theme_action.isChecked())
 
     def test_shortcut_and_edit_invalidate_result(self):
         cell = self.window.cells[0]

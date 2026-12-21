@@ -11,9 +11,9 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QIODevice, QSaveFile, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QAction, QCloseEvent, QFont, QKeySequence, QPalette, QColor, QShortcut
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
+    QApplication, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
     QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
-    QToolBar, QVBoxLayout, QWidget,
+    QToolButton, QVBoxLayout, QWidget,
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bindings" / "python"))
@@ -35,6 +35,54 @@ def label(text: str, name: str = "", *, rich: bool = False) -> QLabel:
     widget.setWordWrap(True)
     widget.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
     return widget
+
+
+class NotebookRibbon(QFrame):
+    """Keep command groups visible in either one or two rows."""
+
+    def __init__(self, commands):
+        super().__init__()
+        self.setObjectName("notebookRibbon")
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(18, 8, 18, 8)
+        self.grid.setSpacing(7)
+        self.groups = []
+        self.columns = 0
+        for caption, actions in commands:
+            group = QFrame()
+            group.setObjectName("ribbonGroup")
+            layout = QVBoxLayout(group)
+            layout.setContentsMargins(8, 4, 8, 6)
+            layout.setSpacing(4)
+            layout.addWidget(label(caption, "ribbonCaption"))
+            row = QHBoxLayout()
+            row.setSpacing(3)
+            for action in actions:
+                button = QToolButton()
+                button.setObjectName("ribbonCommand")
+                button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+                button.setDefaultAction(action)
+                row.addWidget(button)
+            row.addStretch()
+            layout.addLayout(row)
+            self.groups.append(group)
+        self.arrange(2)
+
+    def arrange(self, columns: int):
+        if columns == self.columns:
+            return
+        self.columns = columns
+        for index, group in enumerate(self.groups):
+            self.grid.removeWidget(group)
+            self.grid.addWidget(group, index // columns, index % columns)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        margins = self.grid.contentsMargins()
+        needed = sum(group.sizeHint().width() for group in self.groups)
+        needed += margins.left() + margins.right() + self.grid.spacing() * (len(self.groups) - 1)
+        self.arrange(4 if event.size().width() >= needed else 2)
 
 
 class EngineThread(QThread):
@@ -99,9 +147,20 @@ class CellWidget(QFrame):
         self.setObjectName("cell")
         self.setProperty("selected", False)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-        self.layout = QVBoxLayout(self)
-        self.layout.setContentsMargins(20, 15, 20, 17)
-        self.layout.setSpacing(10)
+        frame_layout = QHBoxLayout(self)
+        frame_layout.setContentsMargins(0, 0, 0, 0)
+        frame_layout.setSpacing(0)
+        self.cell_rail = QPushButton()
+        self.cell_rail.setObjectName("cellRail")
+        self.cell_rail.setProperty("selected", False)
+        self.cell_rail.setFixedWidth(20)
+        self.cell_rail.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
+        self.cell_rail.clicked.connect(lambda: self.selected.emit(self))
+        frame_layout.addWidget(self.cell_rail)
+        self.layout = QVBoxLayout()
+        self.layout.setContentsMargins(0, 10, 16, 12)
+        self.layout.setSpacing(8)
+        frame_layout.addLayout(self.layout, 1)
 
         header = QHBoxLayout()
         self.select_button = QPushButton()
@@ -162,9 +221,10 @@ class CellWidget(QFrame):
         self.editor.setFixedHeight(104 if cell.kind == "text" else 72)
         self.layout.addWidget(self.editor)
 
-        self.output_box = QWidget()
+        self.output_box = QFrame()
+        self.output_box.setObjectName("cellOutput")
         self.output_layout = QVBoxLayout(self.output_box)
-        self.output_layout.setContentsMargins(0, 5, 0, 0)
+        self.output_layout.setContentsMargins(12, 8, 12, 8)
         self.output_layout.setSpacing(7)
         self.layout.addWidget(self.output_box)
         self.output_box.hide()
@@ -180,13 +240,17 @@ class CellWidget(QFrame):
             widget.textChanged.connect(self.update_input)
 
     def set_number(self, number: int):
-        self.select_button.setText(f"{number:02d}  ·  {CELL_NAMES[self.cell.kind]}")
+        text = f"{number:02d}  ·  {CELL_NAMES[self.cell.kind]}"
+        self.select_button.setText(text)
+        self.cell_rail.setAccessibleName(f"{text} 셀 선택")
+        self.cell_rail.setToolTip("셀 선택")
 
     def set_selected(self, selected: bool):
-        self.setProperty("selected", selected)
-        self.style().unpolish(self)
-        self.style().polish(self)
-        self.update()
+        for widget in (self, self.cell_rail):
+            widget.setProperty("selected", selected)
+            widget.style().unpolish(widget)
+            widget.style().polish(widget)
+            widget.update()
 
     def update_controls(self):
         self.operation_label.setVisible(not self.is_plot)
@@ -248,6 +312,7 @@ class CellWidget(QFrame):
         self.steps_box = None
         if output is None:
             return
+        self.output_layout.addWidget(label("출력", "outputCaption"))
         if is_error:
             self.output_layout.addWidget(label(output.error or output.status, "error"))
             self.output_box.show()
@@ -260,7 +325,6 @@ class CellWidget(QFrame):
             self.output_box.show()
             return
 
-        self.output_layout.addWidget(label("결과", "section"))
         if output.expression:
             self.output_layout.addWidget(self.formula(output.expression, name="result", points=16))
             copy = QPushButton("원본 수식 복사")
@@ -357,7 +421,7 @@ class NotebookWindow(QMainWindow):
         self.document_info = label("", "muted")
         content_layout.addWidget(self.document_info)
         self.cell_layout = QVBoxLayout()
-        self.cell_layout.setSpacing(12)
+        self.cell_layout.setSpacing(3)
         content_layout.addLayout(self.cell_layout)
         add_row = QHBoxLayout()
         for caption, kind in (("+ 수식 셀", "math"), ("+ 텍스트 셀", "text")):
@@ -377,6 +441,7 @@ class NotebookWindow(QMainWindow):
         page_layout.addWidget(self.content, 1)
         page_layout.addStretch()
         self.scroll.setWidget(page)
+        central_layout.addWidget(self.ribbon)
         central_layout.addWidget(self.scroll)
         self.setCentralWidget(central)
         QApplication.instance().focusChanged.connect(self.focus_changed)
@@ -409,8 +474,8 @@ class NotebookWindow(QMainWindow):
         self.run_shortcut.activated.connect(self.run_selected_from_keyboard)
         self.all_action = self.action("전체 실행", self.run_all, "Ctrl+Shift+Return")
         self.all_action.setShortcuts([QKeySequence("Ctrl+Shift+Return"), QKeySequence("Ctrl+Shift+Enter")])
-        theme = self.action("다크 테마", lambda checked: self.set_theme(checked))
-        theme.setCheckable(True)
+        self.theme_action = self.action("다크 테마", lambda checked: self.set_theme(checked))
+        self.theme_action.setCheckable(True)
         file_menu = self.menuBar().addMenu("파일")
         file_menu.addActions([self.new_action, self.open_action, self.save_action, self.save_as_action])
         cell_menu = self.menuBar().addMenu("셀")
@@ -421,22 +486,20 @@ class NotebookWindow(QMainWindow):
         self.next_cell_action = self.action("다음 셀", lambda: self.navigate_cells(1), "Ctrl+PgDown")
         cell_menu.addActions([self.previous_cell_action, self.next_cell_action])
         self.menuBar().addMenu("실행").addActions([self.run_action, self.all_action])
-        self.menuBar().addMenu("보기").addAction(theme)
-        toolbar = QToolBar("노트북 도구 모음")
-        toolbar.setMovable(False)
-        toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-        self.addToolBar(toolbar)
-        toolbar.addActions([self.new_action, self.open_action, self.save_action])
-        toolbar.addSeparator()
-        toolbar.addActions([self.math_action, self.text_action, self.delete_action])
-        toolbar.addSeparator()
-        toolbar.addActions([self.run_action, self.all_action])
+        self.menuBar().addMenu("보기").addAction(self.theme_action)
+        self.ribbon = NotebookRibbon((
+            ("문서", (self.new_action, self.open_action, self.save_action)),
+            ("셀 삽입", (self.math_action, self.text_action, self.plot2d_action, self.plot3d_action)),
+            ("계산", (self.run_action, self.all_action)),
+            ("보기", (self.previous_cell_action, self.next_cell_action, self.theme_action)),
+        ))
         self.mutating_actions = [self.new_action, self.open_action, self.save_action, self.save_as_action,
                                  self.math_action, self.text_action, self.plot2d_action, self.plot3d_action,
                                  self.delete_action, self.run_action, self.all_action]
 
     def set_theme(self, dark: bool):
         self.dark = dark
+        self.theme_action.setChecked(dark)
         application = QApplication.instance()
         colors = ({"bg": "#191b1e", "surface": "#24272c", "input": "#1e2024", "text": "#e9ebef",
                    "muted": "#a9b0bc", "line": "#3b4048", "accent": "#c6ccd6", "error": "#f2aaaa", "hover": "#30343a"}
@@ -459,8 +522,12 @@ class NotebookWindow(QMainWindow):
             QLabel#result { font: 23px 'Cambria Math'; padding: 6px 0; }
             QLabel#step { font: 17px 'Cambria Math'; padding: 3px 0 6px; }
             QLabel#error { background: $input; color: $error; padding: 12px; border: 1px solid $error; border-radius: 5px; }
-            QFrame#cell { background: $surface; border: 1px solid $line; border-radius: 9px; }
-            QFrame#cell[selected='true'] { border: 2px solid $accent; }
+            QFrame#notebookRibbon { background: $surface; border-bottom: 1px solid $line; }
+            QFrame#ribbonGroup { background: $input; border: 1px solid $line; border-radius: 5px; }
+            QLabel#ribbonCaption, QLabel#outputCaption { color: $muted; font-size: 12px; font-weight: 600; }
+            QFrame#cell { background: $surface; border-bottom: 1px solid $line; }
+            QFrame#cell[selected='true'] { border-bottom-color: $accent; }
+            QFrame#cellOutput { background: $input; border-left: 2px solid $line; }
             QPlainTextEdit, QLineEdit, QComboBox { background: $input; color: $text; border: 1px solid $line; border-radius: 5px; padding: 7px; }
             QPlainTextEdit#expression { font: 17px 'Consolas'; }
             QPlainTextEdit#note { font-size: 15px; }
@@ -468,6 +535,14 @@ class NotebookWindow(QMainWindow):
             QPushButton, QToolButton { background: $surface; color: $text; padding: 7px 12px; border: 1px solid $line; border-radius: 5px; }
             QPushButton:hover, QToolButton:hover { background: $hover; }
             QPushButton:disabled, QToolButton:disabled { color: $muted; }
+            QToolButton#ribbonCommand { padding: 4px 6px; border: 1px solid transparent; }
+            QToolButton#ribbonCommand:hover, QToolButton#ribbonCommand:checked, QToolButton#ribbonCommand:focus {
+                background: $hover; border-color: $line;
+            }
+            QPushButton#cellRail { background: transparent; border: 0; border-left: 3px solid $line;
+                                   border-radius: 0; padding: 0; }
+            QPushButton#cellRail:hover, QPushButton#cellRail:focus { background: $hover; }
+            QPushButton#cellRail[selected='true'] { border-left-color: $accent; }
             QPushButton#cellNumber, QPushButton#copy { border: none; color: $muted; padding: 4px 2px; text-align: left; }
             QToolBar { border: 0; border-bottom: 1px solid $line; spacing: 6px; padding: 7px 12px; }
             QStatusBar { border-top: 1px solid $line; padding: 4px 10px; }
