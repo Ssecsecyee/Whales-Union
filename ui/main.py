@@ -1,0 +1,582 @@
+"""Whales Union's native Qt notebook application."""
+
+from __future__ import annotations
+
+import argparse
+import html
+import re
+import sys
+from copy import deepcopy
+from pathlib import Path
+
+from PySide6.QtCore import QIODevice, QSaveFile, Qt, QThread, Signal
+from PySide6.QtGui import QAction, QCloseEvent, QFont, QKeySequence, QPalette, QColor
+from PySide6.QtWidgets import (
+    QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
+    QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
+    QToolBar, QVBoxLayout, QWidget,
+)
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bindings" / "python"))
+from whales_union import Engine, Operation
+from notebook import Cell, Output, OPERATIONS, VARIABLE_OPERATIONS, encode, load
+
+
+def math_html(expression: str) -> str:
+    """Present simple integer powers typographically while retaining other syntax."""
+    parts = re.split(r"(\^\(-?\d+\)(?!\^)|\^-?\d+(?![\w.^]))", expression)
+    for index, part in enumerate(parts):
+        if index % 2:
+            parts[index] = "<sup>" + html.escape(part[1:].strip("()")) + "</sup>"
+        else:
+            parts[index] = html.escape(part).replace("\n", "<br>")
+            parts[index] = re.sub(r"(?<!\*)\*(?!\*)", " · ", parts[index])
+    return "".join(parts)
+
+
+def label(text: str, name: str = "", *, rich: bool = False) -> QLabel:
+    widget = QLabel(text)
+    widget.setObjectName(name)
+    widget.setTextFormat(Qt.TextFormat.RichText if rich else Qt.TextFormat.PlainText)
+    widget.setWordWrap(True)
+    widget.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+    return widget
+
+
+class EngineThread(QThread):
+    evaluated = Signal(int, object)
+    started_cell = Signal(int)
+
+    def __init__(self, requests: list[tuple[int, Cell]], library: str | None, parent: QWidget):
+        super().__init__(parent)
+        self.requests = requests
+        self.library = library
+
+    def run(self):
+        engine = None
+        for index, cell in self.requests:
+            self.started_cell.emit(index)
+            try:
+                if engine is None:
+                    engine = Engine(self.library)
+                output = cell.evaluate(engine)
+            except Exception as exc:
+                output = Output("INTERNAL_ERROR", error=str(exc))
+            self.evaluated.emit(index, output)
+
+
+class ExpressionEditor(QPlainTextEdit):
+    execute_requested = Signal()
+    execute_all_requested = Signal()
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            if event.modifiers() == Qt.KeyboardModifier.ShiftModifier:
+                self.execute_requested.emit()
+                event.accept()
+                return
+            if event.modifiers() == (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier):
+                self.execute_all_requested.emit()
+                event.accept()
+                return
+        super().keyPressEvent(event)
+
+
+class CellWidget(QFrame):
+    selected = Signal(object)
+    changed = Signal()
+    execute_requested = Signal()
+    execute_all_requested = Signal()
+
+    def __init__(self, cell: Cell, number: int):
+        super().__init__()
+        self.cell = cell
+        self.setObjectName("cell")
+        self.setProperty("selected", False)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+        self.layout = QVBoxLayout(self)
+        self.layout.setContentsMargins(20, 15, 20, 17)
+        self.layout.setSpacing(10)
+
+        header = QHBoxLayout()
+        self.select_button = QPushButton()
+        self.select_button.setObjectName("cellNumber")
+        self.select_button.clicked.connect(lambda: self.selected.emit(self))
+        header.addWidget(self.select_button)
+        self.set_number(number)
+        header.addStretch()
+        self.state = label("", "muted")
+        header.addWidget(self.state)
+        self.layout.addLayout(header)
+
+        self.controls = QWidget()
+        control_layout = QHBoxLayout(self.controls)
+        control_layout.setContentsMargins(0, 0, 0, 0)
+        control_layout.addWidget(label("연산", "muted"))
+        self.operation = QComboBox()
+        for operation, caption in OPERATIONS.items():
+            self.operation.addItem(caption, operation.name)
+        self.operation.setCurrentIndex(self.operation.findData(cell.operation))
+        control_layout.addWidget(self.operation)
+        self.variable_label = label("변수", "muted")
+        self.variable = QLineEdit(cell.variable)
+        self.variable.setFixedWidth(64)
+        self.variable.setAccessibleName("연산 변수")
+        self.lower_label, self.upper_label = label("하한", "muted"), label("상한", "muted")
+        self.lower, self.upper = QLineEdit(cell.lower), QLineEdit(cell.upper)
+        for widget in (self.lower, self.upper):
+            widget.setFixedWidth(76)
+        self.lower.setAccessibleName("적분 하한")
+        self.upper.setAccessibleName("적분 상한")
+        for widget in (self.variable_label, self.variable, self.lower_label, self.lower, self.upper_label, self.upper):
+            control_layout.addWidget(widget)
+        control_layout.addStretch()
+        self.layout.addWidget(self.controls)
+
+        self.editor = ExpressionEditor(cell.text) if cell.kind == "math" else QPlainTextEdit(cell.text)
+        if isinstance(self.editor, ExpressionEditor):
+            self.editor.execute_requested.connect(self.execute_requested)
+            self.editor.execute_all_requested.connect(self.execute_all_requested)
+        self.editor.setObjectName("expression" if cell.kind == "math" else "note")
+        self.editor.setPlaceholderText("수식을 입력하세요 (예: (x+1)^3)" if cell.kind == "math" else "설명이나 메모를 작성하세요")
+        self.editor.setAccessibleName("수식 입력" if cell.kind == "math" else "텍스트 입력")
+        self.editor.setFixedHeight(72 if cell.kind == "math" else 104)
+        self.layout.addWidget(self.editor)
+
+        self.output_box = QWidget()
+        self.output_layout = QVBoxLayout(self.output_box)
+        self.output_layout.setContentsMargins(0, 5, 0, 0)
+        self.output_layout.setSpacing(7)
+        self.layout.addWidget(self.output_box)
+        self.controls.setVisible(cell.kind == "math")
+        self.update_controls()
+        self.render_output()
+        self.editor.textChanged.connect(self.update_input)
+        self.operation.currentIndexChanged.connect(self.update_input)
+        for widget in (self.variable, self.lower, self.upper):
+            widget.textChanged.connect(self.update_input)
+
+    def set_number(self, number: int):
+        self.select_button.setText(f"{number:02d}  ·  {'수식' if self.cell.kind == 'math' else '텍스트'}")
+
+    def set_selected(self, selected: bool):
+        self.setProperty("selected", selected)
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.update()
+
+    def update_controls(self):
+        operation = Operation[self.operation.currentData()]
+        for widget in (self.variable_label, self.variable):
+            widget.setVisible(operation in VARIABLE_OPERATIONS)
+        for widget in (self.lower_label, self.lower, self.upper_label, self.upper):
+            widget.setVisible(operation == Operation.DEFINITE_INTEGRAL)
+
+    def update_input(self):
+        self.cell.text = self.editor.toPlainText()
+        self.cell.operation = self.operation.currentData()
+        self.cell.variable = self.variable.text()
+        self.cell.lower = self.lower.text()
+        self.cell.upper = self.upper.text()
+        self.cell.output = None
+        self.update_controls()
+        self.render_output()
+        self.selected.emit(self)
+        self.changed.emit()
+
+    def set_busy(self, busy: bool):
+        self.editor.setReadOnly(busy)
+        self.controls.setEnabled(not busy)
+
+    def render_output(self):
+        while self.output_layout.count():
+            item = self.output_layout.takeAt(0)
+            item.widget().deleteLater()
+        output = self.cell.output
+        self.output_box.setVisible(output is not None)
+        self.state.setText("" if output is None else "평가 완료")
+        if output is None:
+            return
+        if output.error or output.status in ("INVALID_REQUEST", "ENGINE_ERROR", "INTERNAL_ERROR"):
+            self.state.setText("오류")
+            self.output_layout.addWidget(label(output.error or output.status, "error"))
+            return
+
+        self.output_layout.addWidget(label("결과", "section"))
+        if output.expression:
+            self.output_layout.addWidget(label(math_html(output.expression), "result", rich=True))
+            copy = QPushButton("원본 수식 복사")
+            copy.setObjectName("copy")
+            copy.clicked.connect(lambda: QApplication.clipboard().setText(output.expression))
+            self.output_layout.addWidget(copy, alignment=Qt.AlignmentFlag.AlignLeft)
+        if output.status == "NO_REAL_ROOTS":
+            self.output_layout.addWidget(label("실수 해가 없습니다."))
+        elif output.status == "ALL_REAL_NUMBERS":
+            self.output_layout.addWidget(label("모든 실수가 해입니다."))
+        if output.roots:
+            self.output_layout.addWidget(label("실수 해  ·  " + ", ".join(map(math_html, output.roots)), rich=True))
+        if output.primitive:
+            self.output_layout.addWidget(label("원시함수  ·  " + math_html(output.primitive), rich=True))
+            self.output_layout.addWidget(label("F(하한) = " + math_html(output.lower_value) + "    F(상한) = " + math_html(output.upper_value), rich=True))
+        if output.conditions:
+            self.output_layout.addWidget(label("정의역 조건", "section"))
+            for condition in output.conditions:
+                self.output_layout.addWidget(label(condition))
+        if output.steps:
+            self.output_layout.addWidget(label("풀이 단계", "section"))
+            for index, step in enumerate(output.steps, 1):
+                self.output_layout.addWidget(label(f"{index}. {step['rule_id']}", "muted"))
+                self.output_layout.addWidget(label(math_html(step["before"]) + " → " + math_html(step["after"]), "step", rich=True))
+
+
+class NotebookWindow(QMainWindow):
+    def __init__(self, library: str | None = None):
+        super().__init__()
+        self.library = library
+        self.cells: list[CellWidget] = []
+        self.active: CellWidget | None = None
+        self.path: Path | None = None
+        self.dirty = False
+        self.worker: EngineThread | None = None
+        self.dark = False
+        self.resize(1120, 780)
+        self.setMinimumSize(680, 500)
+        self.build_actions()
+
+        central = QWidget()
+        central.setObjectName("workspace")
+        central_layout = QVBoxLayout(central)
+        central_layout.setContentsMargins(0, 0, 0, 0)
+        central_layout.setSpacing(0)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        page = QWidget()
+        page.setObjectName("workspace")
+        page_layout = QHBoxLayout(page)
+        page_layout.setContentsMargins(24, 27, 24, 36)
+        self.content = QWidget()
+        self.content.setMaximumWidth(980)
+        content_layout = QVBoxLayout(self.content)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        content_layout.setSpacing(14)
+        self.document_title = label("제목 없는 노트북", "documentTitle")
+        content_layout.addWidget(self.document_title)
+        self.document_info = label("", "muted")
+        content_layout.addWidget(self.document_info)
+        self.cell_layout = QVBoxLayout()
+        self.cell_layout.setSpacing(12)
+        content_layout.addLayout(self.cell_layout)
+        add_row = QHBoxLayout()
+        for caption, kind in (("+ 수식 셀", "math"), ("+ 텍스트 셀", "text")):
+            button = QPushButton(caption)
+            button.clicked.connect(lambda _, value=kind: self.add_cell(Cell(kind=value)))
+            add_row.addWidget(button)
+        add_row.addStretch()
+        self.add_buttons = add_row
+        content_layout.addLayout(add_row)
+        content_layout.addStretch()
+        page_layout.addStretch()
+        page_layout.addWidget(self.content, 1)
+        page_layout.addStretch()
+        self.scroll.setWidget(page)
+        central_layout.addWidget(self.scroll)
+        self.setCentralWidget(central)
+        QApplication.instance().focusChanged.connect(self.focus_changed)
+        self.statusBar().showMessage("준비 · Shift+Enter로 선택한 수식 실행")
+        self.reset_document([Cell()])
+        self.set_theme(False)
+
+    def action(self, title, callback, shortcut=None):
+        action = QAction(title, self)
+        action.triggered.connect(callback)
+        if shortcut:
+            action.setShortcut(QKeySequence(shortcut))
+        self.addAction(action)
+        return action
+
+    def build_actions(self):
+        self.new_action = self.action("새 문서", self.new_document, "Ctrl+N")
+        self.open_action = self.action("열기…", self.open_document, "Ctrl+O")
+        self.save_action = self.action("저장", self.save_document, "Ctrl+S")
+        self.save_as_action = self.action("다른 이름으로 저장…", self.save_as, "Ctrl+Shift+S")
+        self.math_action = self.action("+ 수식 셀", lambda: self.add_cell(Cell()), "Ctrl+M")
+        self.text_action = self.action("+ 텍스트 셀", lambda: self.add_cell(Cell(kind="text")), "Ctrl+T")
+        self.delete_action = self.action("셀 삭제", self.delete_cell)
+        self.run_action = self.action("▶ 실행", self.run_selected, "Shift+Return")
+        self.run_action.setShortcuts([QKeySequence("Shift+Return"), QKeySequence("Shift+Enter")])
+        self.all_action = self.action("전체 실행", self.run_all, "Ctrl+Shift+Return")
+        self.all_action.setShortcuts([QKeySequence("Ctrl+Shift+Return"), QKeySequence("Ctrl+Shift+Enter")])
+        theme = self.action("다크 테마", lambda checked: self.set_theme(checked))
+        theme.setCheckable(True)
+        file_menu = self.menuBar().addMenu("파일")
+        file_menu.addActions([self.new_action, self.open_action, self.save_action, self.save_as_action])
+        cell_menu = self.menuBar().addMenu("셀")
+        cell_menu.addActions([self.math_action, self.text_action, self.delete_action])
+        self.menuBar().addMenu("실행").addActions([self.run_action, self.all_action])
+        self.menuBar().addMenu("보기").addAction(theme)
+        toolbar = QToolBar("노트북 도구 모음")
+        toolbar.setMovable(False)
+        toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.addToolBar(toolbar)
+        toolbar.addActions([self.new_action, self.open_action, self.save_action])
+        toolbar.addSeparator()
+        toolbar.addActions([self.math_action, self.text_action, self.delete_action])
+        toolbar.addSeparator()
+        toolbar.addActions([self.run_action, self.all_action])
+        self.mutating_actions = [self.new_action, self.open_action, self.save_action, self.save_as_action,
+                                 self.math_action, self.text_action, self.delete_action, self.run_action, self.all_action]
+
+    def set_theme(self, dark: bool):
+        self.dark = dark
+        application = QApplication.instance()
+        colors = ({"bg": "#191b1e", "surface": "#24272c", "input": "#1e2024", "text": "#e9ebef",
+                   "muted": "#a9b0bc", "line": "#3b4048", "accent": "#c6ccd6", "error": "#f2aaaa", "hover": "#30343a"}
+                  if dark else {"bg": "#f2f3f5", "surface": "#ffffff", "input": "#f8f9fa", "text": "#232830",
+                                "muted": "#626b77", "line": "#d9dde2", "accent": "#555f6c", "error": "#a32832", "hover": "#e6e9ed"})
+        palette = QPalette()
+        for role, key in ((QPalette.ColorRole.Window, "surface"), (QPalette.ColorRole.Base, "input"),
+                          (QPalette.ColorRole.Text, "text"), (QPalette.ColorRole.WindowText, "text"),
+                          (QPalette.ColorRole.Button, "surface"), (QPalette.ColorRole.ButtonText, "text"),
+                          (QPalette.ColorRole.Highlight, "accent"), (QPalette.ColorRole.HighlightedText, "bg")):
+            palette.setColor(role, QColor(colors[key]))
+        application.setPalette(palette)
+        self.setStyleSheet("""
+            QMainWindow, QMenuBar, QToolBar, QStatusBar { background: $surface; color: $text; }
+            QWidget#workspace, QScrollArea { background: $bg; }
+            QLabel { color: $text; }
+            QLabel#documentTitle { font-size: 25px; font-weight: 600; }
+            QLabel#muted { color: $muted; font-size: 12px; }
+            QLabel#section { font-weight: 600; color: $muted; margin-top: 6px; }
+            QLabel#result { font: 23px 'Cambria Math'; padding: 6px 0; }
+            QLabel#step { font: 17px 'Cambria Math'; padding: 3px 0 6px; }
+            QLabel#error { background: $input; color: $error; padding: 12px; border: 1px solid $error; border-radius: 5px; }
+            QFrame#cell { background: $surface; border: 1px solid $line; border-radius: 9px; }
+            QFrame#cell[selected='true'] { border: 2px solid $accent; }
+            QPlainTextEdit, QLineEdit, QComboBox { background: $input; color: $text; border: 1px solid $line; border-radius: 5px; padding: 7px; }
+            QPlainTextEdit#expression { font: 17px 'Consolas'; }
+            QPlainTextEdit#note { font-size: 15px; }
+            QPlainTextEdit:focus, QLineEdit:focus, QComboBox:focus { border: 1px solid $accent; }
+            QPushButton, QToolButton { background: $surface; color: $text; padding: 7px 12px; border: 1px solid $line; border-radius: 5px; }
+            QPushButton:hover, QToolButton:hover { background: $hover; }
+            QPushButton:disabled, QToolButton:disabled { color: $muted; }
+            QPushButton#cellNumber, QPushButton#copy { border: none; color: $muted; padding: 4px 2px; text-align: left; }
+            QToolBar { border: 0; border-bottom: 1px solid $line; spacing: 6px; padding: 7px 12px; }
+            QStatusBar { border-top: 1px solid $line; padding: 4px 10px; }
+        """.replace("$surface", colors["surface"]).replace("$bg", colors["bg"])
+            .replace("$input", colors["input"]).replace("$text", colors["text"])
+            .replace("$muted", colors["muted"]).replace("$line", colors["line"])
+            .replace("$accent", colors["accent"]).replace("$error", colors["error"])
+            .replace("$hover", colors["hover"]))
+
+    def focus_changed(self, _old, widget):
+        while widget is not None:
+            if isinstance(widget, CellWidget):
+                self.select_cell(widget)
+                return
+            widget = widget.parentWidget()
+
+    def select_cell(self, widget: CellWidget):
+        if widget not in self.cells:
+            return
+        if self.active is not None:
+            self.active.set_selected(False)
+        self.active = widget
+        widget.set_selected(True)
+        self.update_actions()
+
+    def add_cell(self, cell: Cell, *, mark_dirty=True, focus=True):
+        if self.worker is not None:
+            return
+        widget = CellWidget(cell, len(self.cells) + 1)
+        widget.selected.connect(self.select_cell)
+        widget.changed.connect(self.mark_dirty)
+        widget.execute_requested.connect(self.run_selected)
+        widget.execute_all_requested.connect(self.run_all)
+        self.cells.append(widget)
+        self.cell_layout.addWidget(widget)
+        self.select_cell(widget)
+        if mark_dirty:
+            self.mark_dirty()
+        if focus:
+            widget.editor.setFocus()
+            self.scroll.ensureWidgetVisible(widget)
+        self.update_title()
+
+    def delete_cell(self):
+        if self.active is None or self.worker is not None:
+            return
+        index = self.cells.index(self.active)
+        widget = self.cells.pop(index)
+        self.active = None
+        self.cell_layout.removeWidget(widget)
+        widget.deleteLater()
+        for number, cell in enumerate(self.cells, 1):
+            cell.set_number(number)
+        if self.cells:
+            self.select_cell(self.cells[min(index, len(self.cells) - 1)])
+            self.active.editor.setFocus()
+        self.mark_dirty()
+        self.update_actions()
+
+    def update_actions(self):
+        idle = self.worker is None
+        for action in self.mutating_actions:
+            action.setEnabled(idle)
+        self.delete_action.setEnabled(idle and self.active is not None)
+        self.run_action.setEnabled(idle and self.active is not None and self.active.cell.kind == "math")
+        self.all_action.setEnabled(idle and any(widget.cell.kind == "math" for widget in self.cells))
+        for index in range(self.add_buttons.count()):
+            widget = self.add_buttons.itemAt(index).widget()
+            if widget is not None:
+                widget.setEnabled(idle)
+
+    def run_selected(self):
+        if self.active is not None and self.active.cell.kind == "math":
+            self.run([self.cells.index(self.active)])
+
+    def run_all(self):
+        self.run([index for index, widget in enumerate(self.cells) if widget.cell.kind == "math"])
+
+    def run(self, indices: list[int]):
+        if self.worker is not None or not indices:
+            return
+        requests = [(index, deepcopy(self.cells[index].cell)) for index in indices]
+        self.worker = EngineThread(requests, self.library, self)
+        self.worker.started_cell.connect(self.cell_started)
+        self.worker.evaluated.connect(self.cell_finished)
+        self.worker.finished.connect(self.run_finished)
+        for index in indices:
+            widget = self.cells[index]
+            widget.cell.output = None
+            widget.render_output()
+            widget.state.setText("실행 대기")
+        for widget in self.cells:
+            widget.set_busy(True)
+        self.update_actions()
+        self.mark_dirty()
+        self.worker.start()
+
+    def cell_started(self, index: int):
+        self.cells[index].state.setText("실행 중…")
+        self.statusBar().showMessage(f"셀 {index + 1} 실행 중…")
+
+    def cell_finished(self, index: int, output: Output):
+        widget = self.cells[index]
+        widget.cell.output = output
+        widget.render_output()
+        self.mark_dirty()
+
+    def run_finished(self):
+        self.worker.deleteLater()
+        self.worker = None
+        for widget in self.cells:
+            widget.set_busy(False)
+        self.update_actions()
+        self.statusBar().showMessage("실행 완료 · Shift+Enter로 다시 실행")
+
+    def mark_dirty(self):
+        self.dirty = True
+        self.update_title()
+
+    def update_title(self):
+        name = self.path.stem if self.path else "제목 없는 노트북"
+        self.setWindowTitle(f"{name}{' *' if self.dirty else ''} — Whales Union")
+        self.document_title.setText(name)
+        self.document_info.setText(f"셀 {len(self.cells)}개  ·  {'저장되지 않은 변경 사항' if self.dirty else '수학 노트북'}")
+
+    def reset_document(self, cells: list[Cell], path: Path | None = None):
+        self.active = None
+        for widget in self.cells:
+            self.cell_layout.removeWidget(widget)
+            widget.deleteLater()
+        self.cells.clear()
+        self.path, self.dirty = path, False
+        for cell in cells:
+            self.add_cell(cell, mark_dirty=False, focus=False)
+        if self.cells:
+            self.select_cell(self.cells[0])
+            self.cells[0].editor.setFocus()
+        self.update_title()
+        self.update_actions()
+        self.scroll.verticalScrollBar().setValue(0)
+
+    def confirm_discard(self) -> bool:
+        if not self.dirty:
+            return True
+        choice = QMessageBox.question(self, "변경 사항 저장", "현재 노트북의 변경 사항을 저장하시겠습니까?",
+                                      QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel)
+        if choice == QMessageBox.StandardButton.Save:
+            return self.save_document()
+        return choice == QMessageBox.StandardButton.Discard
+
+    def new_document(self):
+        if self.worker is None and self.confirm_discard():
+            self.reset_document([Cell()])
+
+    def open_document(self):
+        if self.worker is not None or not self.confirm_discard():
+            return
+        filename, _ = QFileDialog.getOpenFileName(self, "노트북 열기", "", "Whales Union 노트북 (*.wun);;모든 파일 (*)")
+        if filename:
+            self.open_path(Path(filename))
+
+    def open_path(self, path: Path):
+        try:
+            cells = load(path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.critical(self, "열기 실패", str(exc))
+            return False
+        self.reset_document(cells, path)
+        return True
+
+    def save_document(self) -> bool:
+        return self.write_path(self.path) if self.path else self.save_as()
+
+    def save_as(self) -> bool:
+        filename, _ = QFileDialog.getSaveFileName(self, "노트북 저장", str(self.path or "notebook.wun"), "Whales Union 노트북 (*.wun)")
+        return bool(filename) and self.write_path(Path(filename))
+
+    def write_path(self, path: Path) -> bool:
+        if self.worker is not None:
+            return False
+        if not path.suffix:
+            path = path.with_suffix(".wun")
+        data = encode([widget.cell for widget in self.cells])
+        file = QSaveFile(str(path))
+        if not file.open(QIODevice.OpenModeFlag.WriteOnly) or file.write(data) != len(data) or not file.commit():
+            QMessageBox.critical(self, "저장 실패", file.errorString())
+            return False
+        self.path, self.dirty = path, False
+        self.update_title()
+        self.statusBar().showMessage("노트북 저장 완료", 5000)
+        return True
+
+    def closeEvent(self, event: QCloseEvent):
+        if self.worker is not None:
+            self.statusBar().showMessage("실행 완료 후 창을 닫을 수 있습니다.")
+            event.ignore()
+        elif self.confirm_discard():
+            event.accept()
+        else:
+            event.ignore()
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Whales Union notebook")
+    parser.add_argument("document", nargs="?", type=Path)
+    parser.add_argument("--library", help="Path to the Whales Union native library")
+    args = parser.parse_args()
+    app = QApplication(sys.argv[:1])
+    app.setApplicationName("Whales Union")
+    app.setStyle("Fusion")
+    app.setFont(QFont("Malgun Gothic", 10))
+    window = NotebookWindow(args.library)
+    if args.document:
+        window.open_path(args.document)
+    window.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
