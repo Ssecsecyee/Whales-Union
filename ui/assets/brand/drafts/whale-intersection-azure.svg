@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Whales Union — geometric whale, azure concept</title>
+  <desc>Editable circular body, two-circle intersection and raised whale flukes.</desc>
+  <g id="whale" transform="translate(0 -24) translate(512 512) scale(1.1) translate(-512 -512)">
+    <path id="flukes" fill="#19B9D6" d="M562 492 C633 511 690 480 712 427 A140 140 0 0 1 641 299 A146 146 0 0 1 758 369 A146 146 0 0 1 880 299 A140 140 0 0 1 800 427 C784 542 721 607 639 629 Z"/>
+    <path id="body-and-eye" fill="#1E2B61" fill-rule="evenodd" d="M153 550 A254 254 0 1 0 661 550 A254 254 0 1 0 153 550 Z M306 486 A24 24 0 1 0 258 486 A24 24 0 1 0 306 486 Z"/>
+    <path id="belly" fill="#334DB0" d="M161.655 615.740 A254 254 0 0 0 652.345 484.260 Z"/>
+    <path id="circle-intersection" fill="#19B9D6" d="M577.583 361.805 A254 254 0 0 1 649.509 625.534 A154 154 0 0 1 577.583 361.805 Z"/>
+  </g>
+</svg>
