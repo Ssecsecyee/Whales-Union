@@ -37,3 +37,21 @@ add_executable(wu_definite_integral_tests definite_integral_tests.cpp)
 target_link_libraries(wu_definite_integral_tests PRIVATE wu_rules wu_core)
 
 add_test(NAME definite_integral.correctness COMMAND wu_definite_integral_tests)
+
+add_executable(wu_api_tests api_tests.c)
+set_target_properties(wu_api_tests PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+target_link_libraries(wu_api_tests PRIVATE wu_api)
+
+add_test(NAME api.correctness COMMAND wu_api_tests)
+if(WIN32)
+    set_tests_properties(api.correctness PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:wu_api>")
+endif()
+
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME api.python
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/python_api_tests.py"
+                "$<TARGET_FILE:wu_api>")
+    set_tests_properties(api.python PROPERTIES ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
+endif()
