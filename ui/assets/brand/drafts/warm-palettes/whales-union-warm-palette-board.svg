@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="796" viewBox="0 0 1200 796">
+  <title>Whales Union icon color studies</title>
+  <desc>Six palettes on the geometric whale and U ribbon. The dark strips show each icon at 16, 24 and 32 pixels.</desc>
+  <style>
+    text { font-family: "Segoe UI", Arial, sans-serif; fill: #302627 }
+    .heading { font-size: 42px; font-weight: 700; letter-spacing: -1px }
+    .subtitle { font-size: 16px; fill: #635658 }
+    .name { font-size: 23px; font-weight: 650 }
+    .label { font-size: 10px; font-weight: 650; letter-spacing: 1px; fill: #635658 }
+    .hex { font: 12px Consolas, "Courier New", monospace }
+  </style>
+  <defs>
+    <symbol id='whale-garnet' viewBox='0 0 1024 1024'><g transform="translate(0 -24) translate(512 512) scale(1.1) translate(-512 -512)"><path fill="#FFD0AD"  d="M562 492 C633 511 690 480 712 427 A140 140 0 0 1 641 299 A146 146 0 0 1 758 369 A146 146 0 0 1 880 299 A140 140 0 0 1 800 427 C784 542 721 607 639 629 Z"/><path fill="#85213A" fill-rule="evenodd" d="M153 550 A254 254 0 1 0 661 550 A254 254 0 1 0 153 550 Z M306 486 A24 24 0 1 0 258 486 A24 24 0 1 0 306 486 Z"/><path fill="#C74759"  d="M161.655 615.740 A254 254 0 0 0 652.345 484.260 Z"/><path fill="#FFD0AD"  d="M577.583 361.805 A254 254 0 0 1 649.509 625.534 A154 154 0 0 1 577.583 361.805 Z"/></g></symbol>
+    <symbol id='u-garnet' viewBox='0 0 1024 1024'><g transform="translate(512 512) scale(1.3) translate(-512 -512)"><path fill="#C74759"  d="M212 210 H352 V490 A160 160 0 0 0 672 490 V210 H812 V490 A300 300 0 0 1 212 490 Z"/><path fill="#85213A"  d="M212 210 H352 V490 C352 620 385 743 454 784.34 A300 300 0 0 1 212 490 Z"/><path fill="#FFD0AD"  d="M672 210 H812 V490 A300 300 0 0 1 793.908 592.606 C744 653 636 661 512 650 A160 160 0 0 0 672 490 Z"/></g></symbol>
+    <symbol id='whale-copper' viewBox='0 0 1024 1024'><g transform="translate(0 -24) translate(512 512) scale(1.1) translate(-512 -512)"><path fill="#FFB674"  d="M562 492 C633 511 690 480 712 427 A140 140 0 0 1 641 299 A146 146 0 0 1 758 369 A146 146 0 0 1 880 299 A140 140 0 0 1 800 427 C784 542 721 607 639 629 Z"/><path fill="#773827" fill-rule="evenodd" d="M153 550 A254 254 0 1 0 661 550 A254 254 0 1 0 153 550 Z M306 486 A24 24 0 1 0 258 486 A24 24 0 1 0 306 486 Z"/><path fill="#BB5E33"  d="M161.655 615.740 A254 254 0 0 0 652.345 484.260 Z"/><path fill="#FFB674"  d="M577.583 361.805 A254 254 0 0 1 649.509 625.534 A154 154 0 0 1 577.583 361.805 Z"/></g></symbol>
+    <symbol id='u-copper' viewBox='0 0 1024 1024'><g transform="translate(512 512) scale(1.3) translate(-512 -512)"><path fill="#BB5E33"  d="M212 210 H352 V490 A160 160 0 0 0 672 490 V210 H812 V490 A300 300 0 0 1 212 490 Z"/><path fill="#773827"  d="M212 210 H352 V490 C352 620 385 743 454 784.34 A300 300 0 0 1 212 490 Z"/><path fill="#FFB674"  d="M672 210 H812 V490 A300 300 0 0 1 793.908 592.606 C744 653 636 661 512 650 A160 160 0 0 0 672 490 Z"/></g></symbol>
+    <symbol id='whale-marigold' viewBox='0 0 1024 1024'><g transform="translate(0 -24) translate(512 512) scale(1.1) translate(-512 -512)"><path fill="#FFD36A"  d="M562 492 C633 511 690 480 712 427 A140 140 0 0 1 641 299 A146 146 0 0 1 758 369 A146 146 0 0 1 880 299 A140 140 0 0 1 800 427 C784 542 721 607 639 629 Z"/><path fill="#69501E" fill-rule="evenodd" d="M153 550 A254 254 0 1 0 661 550 A254 254 0 1 0 153 550 Z M306 486 A24 24 0 1 0 258 486 A24 24 0 1 0 306 486 Z"/><path fill="#B58022"  d="M161.655 615.740 A254 254 0 0 0 652.345 484.260 Z"/><path fill="#FFD36A"  d="M577.583 361.805 A254 254 0 0 1 649.509 625.534 A154 154 0 0 1 577.583 361.805 Z"/></g></symbol>
+    <symbol id='u-marigold' viewBox='0 0 1024 1024'><g transform="translate(512 512) scale(1.3) translate(-512 -512)"><path fill="#B58022"  d="M212 210 H352 V490 A160 160 0 0 0 672 490 V210 H812 V490 A300 300 0 0 1 212 490 Z"/><path fill="#69501E"  d="M212 210 H352 V490 C352 620 385 743 454 784.34 A300 300 0 0 1 212 490 Z"/><path fill="#FFD36A"  d="M672 210 H812 V490 A300 300 0 0 1 793.908 592.606 C744 653 636 661 512 650 A160 160 0 0 0 672 490 Z"/></g></symbol>
+    <symbol id='whale-mulberry' viewBox='0 0 1024 1024'><g transform="translate(0 -24) translate(512 512) scale(1.1) translate(-512 -512)"><path fill="#EEACD1"  d="M562 492 C633 511 690 480 712 427 A140 140 0 0 1 641 299 A146 146 0 0 1 758 369 A146 146 0 0 1 880 299 A140 140 0 0 1 800 427 C784 542 721 607 639 629 Z"/><path fill="#712451" fill-rule="evenodd" d="M153 550 A254 254 0 1 0 661 550 A254 254 0 1 0 153 550 Z M306 486 A24 24 0 1 0 258 486 A24 24 0 1 0 306 486 Z"/><path fill="#B04882"  d="M161.655 615.740 A254 254 0 0 0 652.345 484.260 Z"/><path fill="#EEACD1"  d="M577.583 361.805 A254 254 0 0 1 649.509 625.534 A154 154 0 0 1 577.583 361.805 Z"/></g></symbol>
+    <symbol id='u-mulberry' viewBox='0 0 1024 1024'><g transform="translate(512 512) scale(1.3) translate(-512 -512)"><path fill="#B04882"  d="M212 210 H352 V490 A160 160 0 0 0 672 490 V210 H812 V490 A300 300 0 0 1 212 490 Z"/><path fill="#712451"  d="M212 210 H352 V490 C352 620 385 743 454 784.34 A300 300 0 0 1 212 490 Z"/><path fill="#EEACD1"  d="M672 210 H812 V490 A300 300 0 0 1 793.908 592.606 C744 653 636 661 512 650 A160 160 0 0 0 672 490 Z"/></g></symbol>
+    <symbol id='whale-olive' viewBox='0 0 1024 1024'><g transform="translate(0 -24) translate(512 512) scale(1.1) translate(-512 -512)"><path fill="#E0D986"  d="M562 492 C633 511 690 480 712 427 A140 140 0 0 1 641 299 A146 146 0 0 1 758 369 A146 146 0 0 1 880 299 A140 140 0 0 1 800 427 C784 542 721 607 639 629 Z"/><path fill="#52552A" fill-rule="evenodd" d="M153 550 A254 254 0 1 0 661 550 A254 254 0 1 0 153 550 Z M306 486 A24 24 0 1 0 258 486 A24 24 0 1 0 306 486 Z"/><path fill="#838342"  d="M161.655 615.740 A254 254 0 0 0 652.345 484.260 Z"/><path fill="#E0D986"  d="M577.583 361.805 A254 254 0 0 1 649.509 625.534 A154 154 0 0 1 577.583 361.805 Z"/></g></symbol>
+    <symbol id='u-olive' viewBox='0 0 1024 1024'><g transform="translate(512 512) scale(1.3) translate(-512 -512)"><path fill="#838342"  d="M212 210 H352 V490 A160 160 0 0 0 672 490 V210 H812 V490 A300 300 0 0 1 212 490 Z"/><path fill="#52552A"  d="M212 210 H352 V490 C352 620 385 743 454 784.34 A300 300 0 0 1 212 490 Z"/><path fill="#E0D986"  d="M672 210 H812 V490 A300 300 0 0 1 793.908 592.606 C744 653 636 661 512 650 A160 160 0 0 0 672 490 Z"/></g></symbol>
+    <symbol id='whale-mauve' viewBox='0 0 1024 1024'><g transform="translate(0 -24) translate(512 512) scale(1.1) translate(-512 -512)"><path fill="#F0CDD9"  d="M562 492 C633 511 690 480 712 427 A140 140 0 0 1 641 299 A146 146 0 0 1 758 369 A146 146 0 0 1 880 299 A140 140 0 0 1 800 427 C784 542 721 607 639 629 Z"/><path fill="#654966" fill-rule="evenodd" d="M153 550 A254 254 0 1 0 661 550 A254 254 0 1 0 153 550 Z M306 486 A24 24 0 1 0 258 486 A24 24 0 1 0 306 486 Z"/><path fill="#A47E9F"  d="M161.655 615.740 A254 254 0 0 0 652.345 484.260 Z"/><path fill="#F0CDD9"  d="M577.583 361.805 A254 254 0 0 1 649.509 625.534 A154 154 0 0 1 577.583 361.805 Z"/></g></symbol>
+    <symbol id='u-mauve' viewBox='0 0 1024 1024'><g transform="translate(512 512) scale(1.3) translate(-512 -512)"><path fill="#A47E9F"  d="M212 210 H352 V490 A160 160 0 0 0 672 490 V210 H812 V490 A300 300 0 0 1 212 490 Z"/><path fill="#654966"  d="M212 210 H352 V490 C352 620 385 743 454 784.34 A300 300 0 0 1 212 490 Z"/><path fill="#F0CDD9"  d="M672 210 H812 V490 A300 300 0 0 1 793.908 592.606 C744 653 636 661 512 650 A160 160 0 0 0 672 490 Z"/></g></symbol>
+  </defs>
+  <rect width="1200" height="796" fill="#F2ECE6"/>
+  <text class="heading" x="36" y="62">Whales Union</text>
+  <text class="subtitle" x="37" y="94">Icon color studies</text>
+  <text class="subtitle" x="1164" y="94" text-anchor="end">Dark background · 16 / 24 / 32 px</text>
+  <g transform="translate(36 124)" aria-label="Garnet">
+    <rect width="360" height="308" rx="16" fill="#FFFFFF" stroke="#E1DAD2"/>
+    <text class="name" x="20" y="37">Garnet</text>
+    <rect x="20" y="54" width="320" height="116" rx="10" fill="#F5F1EC"/>
+  <use href="#whale-garnet" xlink:href="#whale-garnet" x="41" y="56" width="112" height="112"/>
+  <use href="#u-garnet" xlink:href="#u-garnet" x="207" y="56" width="112" height="112"/>
+    <text class="label" x="97" y="192" text-anchor="middle">GEOMETRIC WHALE</text>
+    <text class="label" x="263" y="192" text-anchor="middle">U RIBBON</text>
+    <rect x="20" y="204" width="320" height="53" rx="9" fill="#292425"/>
+  <use href="#whale-garnet" xlink:href="#whale-garnet" x="47" y="222" width="16" height="16"/>
+  <use href="#u-garnet" xlink:href="#u-garnet" x="213" y="222" width="16" height="16"/>
+  <use href="#whale-garnet" xlink:href="#whale-garnet" x="84" y="218" width="24" height="24"/>
+  <use href="#u-garnet" xlink:href="#u-garnet" x="250" y="218" width="24" height="24"/>
+  <use href="#whale-garnet" xlink:href="#whale-garnet" x="121" y="214" width="32" height="32"/>
+  <use href="#u-garnet" xlink:href="#u-garnet" x="287" y="214" width="32" height="32"/>
+    <rect x="20" y="273" width="17" height="17" rx="4" fill="#85213A" stroke="#292425" stroke-opacity=".13"/>
+    <text class="hex" x="43" y="286">#85213A</text>
+    <rect x="129" y="273" width="17" height="17" rx="4" fill="#C74759" stroke="#292425" stroke-opacity=".13"/>
+    <text class="hex" x="152" y="286">#C74759</text>
+    <rect x="238" y="273" width="17" height="17" rx="4" fill="#FFD0AD" stroke="#292425" stroke-opacity=".13"/>
+    <text class="hex" x="261" y="286">#FFD0AD</text>
+  </g>
+  <g transform="translate(420 124)" aria-label="Copper">
+    <rect width="360" height="308" rx="16" fill="#FFFFFF" stroke="#E1DAD2"/>
+    <text class="name" x="20" y="37">Copper</text>
+    <rect x="20" y="54" width="320" height="116" rx="10" fill="#F5F1EC"/>
+  <use href="#whale-copper" xlink:href="#whale-copper" x="41" y="56" width="112" height="112"/>
+  <use href="#u-copper" xlink:href="#u-copper" x="207" y="56" width="112" height="112"/>
+    <text class="label" x="97" y="192" text-anchor="middle">GEOMETRIC WHALE</text>
+    <text class="label" x="263" y="192" text-anchor="middle">U RIBBON</text>
+    <rect x="20" y="204" width="320" height="53" rx="9" fill="#292425"/>
+  <use href="#whale-copper" xlink:href="#whale-copper" x="47" y="222" width="16" height="16"/>
+  <use href="#u-copper" xlink:href="#u-copper" x="213" y="222" width="16" height="16"/>
+  <use href="#whale-copper" xlink:href="#whale-copper" x="84" y="218" width="24" height="24"/>
+  <use href="#u-copper" xlink:href="#u-copper" x="250" y="218" width="24" height="24"/>
+  <use href="#whale-copper" xlink:href="#whale-copper" x="121" y="214" width="32" height="32"/>
+  <use href="#u-copper" xlink:href="#u-copper" x="287" y="214" width="32" height="32"/>
+    <rect x="20" y="273" width="17" height="17" rx="4" fill="#773827" stroke="#292425" stroke-opacity=".13"/>
+    <text class="hex" x="43" y="286">#773827</text>
+    <rect x="129" y="273" width="17" height="17" rx="4" fill="#BB5E33" stroke="#292425" stroke-opacity=".13"/>
+    <text class="hex" x="152" y="286">#BB5E33</text>
+    <rect x="238" y="273" width="17" height="17" rx="4" fill="#FFB674" stroke="#292425" stroke-opacity=".13"/>
+    <text class="hex" x="261" y="286">#FFB674</text>
+  </g>
+  <g transform="translate(804 124)" aria-label="Marigold">
+    <rect width="360" height="308" rx="16" fill="#FFFFFF" stroke="#E1DAD2"/>
+    <text class="name" x="20" y="37">Marigold</text>
+    <rect x="20" y="54" width="320" height="116" rx="10" fill="#F5F1EC"/>
+  <use href="#whale-marigold" xlink:href="#whale-marigold" x="41" y="56" width="112" height="112"/>
+  <use href="#u-marigold" xlink:href="#u-marigold" x="207" y="56" width="112" height="112"/>
+    <text class="label" x="97" y="192" text-anchor="middle">GEOMETRIC WHALE</text>
+    <text class="label" x="263" y="192" text-anchor="middle">U RIBBON</text>
+    <rect x="20" y="204" width="320" height="53" rx="9" fill="#292425"/>
+  <use href="#whale-marigold" xlink:href="#whale-marigold" x="47" y="222" width="16" height="16"/>
+  <use href="#u-marigold" xlink:href="#u-marigold" x="213" y="222" width="16" height="16"/>
+  <use href="#whale-marigold" xlink:href="#whale-marigold" x="84" y="218" width="24" height="24"/>
+  <use href="#u-marigold" xlink:href="#u-marigold" x="250" y="218" width="24" height="24"/>
+  <use href="#whale-marigold" xlink:href="#whale-marigold" x="121" y="214" width="32" height="32"/>
+  <use href="#u-marigold" xlink:href="#u-marigold" x="287" y="214" width="32" height="32"/>
+    <rect x="20" y="273" width="17" height="17" rx="4" fill="#69501E" stroke="#292425" stroke-opacity=".13"/>
+    <text class="hex" x="43" y="286">#69501E</text>
+    <rect x="129" y="273" width="17" height="17" rx="4" fill="#B58022" stroke="#292425" stroke-opacity=".13"/>
+    <text class="hex" x="152" y="286">#B58022</text>
+    <rect x="238" y="273" width="17" height="17" rx="4" fill="#FFD36A" stroke="#292425" stroke-opacity=".13"/>
+    <text class="hex" x="261" y="286">#FFD36A</text>
+  </g>
+  <g transform="translate(36 452)" aria-label="Mulberry">
+    <rect width="360" height="308" rx="16" fill="#FFFFFF" stroke="#E1DAD2"/>
+    <text class="name" x="20" y="37">Mulberry</text>
+    <rect x="20" y="54" width="320" height="116" rx="10" fill="#F5F1EC"/>
+  <use href="#whale-mulberry" xlink:href="#whale-mulberry" x="41" y="56" width="112" height="112"/>
+  <use href="#u-mulberry" xlink:href="#u-mulberry" x="207" y="56" width="112" height="112"/>
+    <text class="label" x="97" y="192" text-anchor="middle">GEOMETRIC WHALE</text>
+    <text class="label" x="263" y="192" text-anchor="middle">U RIBBON</text>
+    <rect x="20" y="204" width="320" height="53" rx="9" fill="#292425"/>
+  <use href="#whale-mulberry" xlink:href="#whale-mulberry" x="47" y="222" width="16" height="16"/>
+  <use href="#u-mulberry" xlink:href="#u-mulberry" x="213" y="222" width="16" height="16"/>
+  <use href="#whale-mulberry" xlink:href="#whale-mulberry" x="84" y="218" width="24" height="24"/>
+  <use href="#u-mulberry" xlink:href="#u-mulberry" x="250" y="218" width="24" height="24"/>
+  <use href="#whale-mulberry" xlink:href="#whale-mulberry" x="121" y="214" width="32" height="32"/>
+  <use href="#u-mulberry" xlink:href="#u-mulberry" x="287" y="214" width="32" height="32"/>
+    <rect x="20" y="273" width="17" height="17" rx="4" fill="#712451" stroke="#292425" stroke-opacity=".13"/>
+    <text class="hex" x="43" y="286">#712451</text>
+    <rect x="129" y="273" width="17" height="17" rx="4" fill="#B04882" stroke="#292425" stroke-opacity=".13"/>
+    <text class="hex" x="152" y="286">#B04882</text>
+    <rect x="238" y="273" width="17" height="17" rx="4" fill="#EEACD1" stroke="#292425" stroke-opacity=".13"/>
+    <text class="hex" x="261" y="286">#EEACD1</text>
+  </g>
+  <g transform="translate(420 452)" aria-label="Olive">
+    <rect width="360" height="308" rx="16" fill="#FFFFFF" stroke="#E1DAD2"/>
+    <text class="name" x="20" y="37">Olive</text>
+    <rect x="20" y="54" width="320" height="116" rx="10" fill="#F5F1EC"/>
+  <use href="#whale-olive" xlink:href="#whale-olive" x="41" y="56" width="112" height="112"/>
+  <use href="#u-olive" xlink:href="#u-olive" x="207" y="56" width="112" height="112"/>
+    <text class="label" x="97" y="192" text-anchor="middle">GEOMETRIC WHALE</text>
+    <text class="label" x="263" y="192" text-anchor="middle">U RIBBON</text>
+    <rect x="20" y="204" width="320" height="53" rx="9" fill="#292425"/>
+  <use href="#whale-olive" xlink:href="#whale-olive" x="47" y="222" width="16" height="16"/>
+  <use href="#u-olive" xlink:href="#u-olive" x="213" y="222" width="16" height="16"/>
+  <use href="#whale-olive" xlink:href="#whale-olive" x="84" y="218" width="24" height="24"/>
+  <use href="#u-olive" xlink:href="#u-olive" x="250" y="218" width="24" height="24"/>
+  <use href="#whale-olive" xlink:href="#whale-olive" x="121" y="214" width="32" height="32"/>
+  <use href="#u-olive" xlink:href="#u-olive" x="287" y="214" width="32" height="32"/>
+    <rect x="20" y="273" width="17" height="17" rx="4" fill="#52552A" stroke="#292425" stroke-opacity=".13"/>
+    <text class="hex" x="43" y="286">#52552A</text>
+    <rect x="129" y="273" width="17" height="17" rx="4" fill="#838342" stroke="#292425" stroke-opacity=".13"/>
+    <text class="hex" x="152" y="286">#838342</text>
+    <rect x="238" y="273" width="17" height="17" rx="4" fill="#E0D986" stroke="#292425" stroke-opacity=".13"/>
+    <text class="hex" x="261" y="286">#E0D986</text>
+  </g>
+  <g transform="translate(804 452)" aria-label="Mauve">
+    <rect width="360" height="308" rx="16" fill="#FFFFFF" stroke="#E1DAD2"/>
+    <text class="name" x="20" y="37">Mauve</text>
+    <rect x="20" y="54" width="320" height="116" rx="10" fill="#F5F1EC"/>
+  <use href="#whale-mauve" xlink:href="#whale-mauve" x="41" y="56" width="112" height="112"/>
+  <use href="#u-mauve" xlink:href="#u-mauve" x="207" y="56" width="112" height="112"/>
+    <text class="label" x="97" y="192" text-anchor="middle">GEOMETRIC WHALE</text>
+    <text class="label" x="263" y="192" text-anchor="middle">U RIBBON</text>
+    <rect x="20" y="204" width="320" height="53" rx="9" fill="#292425"/>
+  <use href="#whale-mauve" xlink:href="#whale-mauve" x="47" y="222" width="16" height="16"/>
+  <use href="#u-mauve" xlink:href="#u-mauve" x="213" y="222" width="16" height="16"/>
+  <use href="#whale-mauve" xlink:href="#whale-mauve" x="84" y="218" width="24" height="24"/>
+  <use href="#u-mauve" xlink:href="#u-mauve" x="250" y="218" width="24" height="24"/>
+  <use href="#whale-mauve" xlink:href="#whale-mauve" x="121" y="214" width="32" height="32"/>
+  <use href="#u-mauve" xlink:href="#u-mauve" x="287" y="214" width="32" height="32"/>
+    <rect x="20" y="273" width="17" height="17" rx="4" fill="#654966" stroke="#292425" stroke-opacity=".13"/>
+    <text class="hex" x="43" y="286">#654966</text>
+    <rect x="129" y="273" width="17" height="17" rx="4" fill="#A47E9F" stroke="#292425" stroke-opacity=".13"/>
+    <text class="hex" x="152" y="286">#A47E9F</text>
+    <rect x="238" y="273" width="17" height="17" rx="4" fill="#F0CDD9" stroke="#292425" stroke-opacity=".13"/>
+    <text class="hex" x="261" y="286">#F0CDD9</text>
+  </g>
+</svg>
