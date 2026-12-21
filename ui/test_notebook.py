@@ -51,8 +51,75 @@ class NotebookTests(unittest.TestCase):
         self.assertEqual(cell.cell.output.status, "OK")
         self.assertEqual(cell.cell.output.expression, "1 + 3*x + 3*x^2 + x^3")
         self.assertTrue(cell.cell.output.steps)
+        self.assertEqual(len(self.window.cells), 2)
+        next_cell = self.window.cells[1]
+        self.assertEqual(next_cell.cell, Cell())
+        self.assertIs(self.app.focusWidget(), next_cell.editor)
+        cell.editor.setFocus()
+        QTest.keyClick(cell.editor, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+        self.wait_for_engine()
+        self.assertEqual(len(self.window.cells), 2)
+        self.assertIs(self.app.focusWidget(), cell.editor)
         cell.editor.setPlainText("x+2")
         self.assertIsNone(cell.cell.output)
+
+    def test_insert_and_navigate_in_document_order(self):
+        window = self.window
+        window.reset_document([Cell(text="x"), Cell(text="y")])
+        first, last = window.cells
+        first.editor.setFocus()
+        QTest.keyClick(first.editor, Qt.Key.Key_M, Qt.KeyboardModifier.ControlModifier)
+        window.text_action.trigger()
+        window.plot2d_action.trigger()
+        window.plot3d_action.trigger()
+        self.assertEqual([widget.cell.kind for widget in window.cells],
+                         ["math", "math", "text", "plot2d", "plot3d", "math"])
+        self.assertIs(window.cells[-1], last)
+        self.assertEqual(last.select_button.text(), "06  ·  수식")
+        self.assertEqual([window.cell_layout.itemAt(i).widget() for i in range(6)], window.cells)
+        first.editor.setPlainText("x\nx+1")
+        first.editor.setFocus()
+        QTest.keyClick(first.editor, Qt.Key.Key_PageDown, Qt.KeyboardModifier.ControlModifier)
+        self.assertIs(self.app.focusWidget(), window.cells[1].editor)
+        QTest.keyClick(window.cells[1].editor, Qt.Key.Key_PageDown, Qt.KeyboardModifier.ControlModifier)
+        note = window.cells[2]
+        self.assertIs(self.app.focusWidget(), note.editor)
+        QTest.keyClick(note.editor, Qt.Key.Key_PageUp, Qt.KeyboardModifier.ControlModifier)
+        self.assertIs(self.app.focusWidget(), window.cells[1].editor)
+        self.assertEqual(first.editor.toPlainText(), "x\nx+1")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cell-order.wun"
+            self.assertTrue(window.write_path(path))
+            self.assertEqual(load(path), [widget.cell for widget in window.cells])
+
+    def test_keyboard_append_preserves_moved_focus(self):
+        window = self.window
+        window.reset_document([Cell(text="x"), Cell(text="x+1")])
+        first, last = window.cells
+        last.editor.setFocus()
+        QTest.keyClick(last.editor, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+        self.assertIsNotNone(window.worker)
+        QTest.keyClick(last.editor, Qt.Key.Key_PageUp, Qt.KeyboardModifier.ControlModifier)
+        self.wait_for_engine()
+        self.assertEqual(len(window.cells), 3)
+        self.assertIs(window.active, first)
+        self.assertIs(self.app.focusWidget(), first.editor)
+
+    def test_only_successful_final_keyboard_execution_appends(self):
+        window = self.window
+        cell = window.cells[0]
+        cell.editor.setPlainText("x+1")
+        window.run_action.trigger()
+        self.wait_for_engine()
+        window.run_all()
+        self.wait_for_engine()
+        self.assertEqual(len(window.cells), 1)
+        cell.editor.setPlainText("x+?")
+        cell.editor.setFocus()
+        QTest.keyClick(cell.editor, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+        self.wait_for_engine()
+        self.assertEqual(len(window.cells), 1)
+        self.assertTrue(cell.cell.output.error)
 
     def test_document_round_trip_and_reexecution(self):
         window = self.window

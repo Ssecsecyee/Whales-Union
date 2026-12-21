@@ -115,6 +115,7 @@ class GraphNotebookTests(unittest.TestCase):
                 self.assertTrue(window.open_path(path))
                 wait()
                 self.assertTrue(all(w.plot_widget is not None for w in window.cells if w.is_plot))
+                self.assertEqual(len(window.cells), 3)
                 self.assertFalse(window.dirty)
                 line = next(w for w in window.cells if w.is_plot)
                 line.editor.setPlainText("sqrt(-1)")
@@ -132,6 +133,18 @@ class GraphNotebookTests(unittest.TestCase):
                     document["cells"][0].pop(field)
                 legacy.write_text(json.dumps(document), encoding="utf-8")
                 self.assertEqual(load(legacy)[0].output.expression, "1 + 2*x + x^2")
+
+            window.reset_document([graph("sin(x)")])
+            line = window.cells[0]
+            window.activateWindow()
+            app.processEvents()
+            line.editor.setFocus()
+            self.assertIs(app.focusWidget(), line.editor)
+            QTest.keyClick(line.editor, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+            wait()
+            self.assertTrue(line.cell.plot_ready)
+            self.assertEqual([widget.cell.kind for widget in window.cells], ["plot2d", "math"])
+            self.assertIs(app.focusWidget(), window.cells[-1].editor)
         finally:
             wait()
             window.dirty = False
