@@ -2,6 +2,7 @@
 
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from PySide6.QtWidgets import QApplication
 
 from main import NotebookWindow, math_html
 from notebook import Cell, load
+from formula import FormulaLabel, to_mathtext
 
 
 class NotebookTests(unittest.TestCase):
@@ -91,6 +93,7 @@ class NotebookTests(unittest.TestCase):
         self.assertEqual(math_html("x^12 < 2"), "x<sup>12</sup> &lt; 2")
         self.assertEqual(math_html("x^(1/2)"), "x^(1/2)")
         self.assertEqual(math_html("2*x"), "2 · x")
+        self.assertEqual(math_html("2^3^2"), "2^3^2")
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "invalid.wun"
             path.write_text('{"format":"whales-union-notebook","version":2,"cells":[]}', encoding="utf-8")
@@ -107,6 +110,8 @@ class NotebookTests(unittest.TestCase):
         self.assertTrue(window.save_action.isEnabled())
         self.assertTrue(all(widget.cell.output.steps for widget in window.cells))
         self.assertTrue(all(widget.steps_box is None for widget in window.cells))
+        last_formula = window.cells[-1].findChild(FormulaLabel)
+        self.assertFalse(last_formula.requested)
 
         first = window.cells[0]
         first.steps_button.click()
@@ -138,6 +143,78 @@ class NotebookTests(unittest.TestCase):
             self.assertTrue(window.open_path(path))
             self.assertEqual([widget.cell.output for widget in window.cells], [None, *expected_outputs[1:]])
             self.assertTrue(all(widget.steps_box is None for widget in window.cells))
+
+    def test_mathtext_translation_preserves_grouping(self):
+        cases = {
+            "(x+1)/(x-1)": r"\frac{x+1}{x-1}",
+            "8/4/2": r"\frac{\frac{8}{4}}{2}",
+            "8/(4/2)": r"\frac{8}{\frac{4}{2}}",
+            "-x^2": r"-x^{2}",
+            "(-x)^2": r"\left(-x\right)^{2}",
+            "2^3^2": r"2^{3^{2}}",
+            "x^(-1/2)": r"x^{\frac{-1}{2}}",
+            "1/2x": r"\frac{1}{2}\cdot x",
+            "sqrt(1-x^2)": r"\sqrt{1-x^{2}}",
+            "log(abs(x))": r"\log\left(\left|x\right|\right)",
+            "pi/2": r"\frac{\pi}{2}",
+            "x in {-sqrt(2), sqrt(2)}": r"x\in\left\{-\sqrt{2},\;\sqrt{2}\right\}",
+            "x != 0": r"x \ne 0",
+            "x^2 → 2*x": r"x^{2}\;\longrightarrow\;2\cdot x",
+        }
+        for source, expected in cases.items():
+            with self.subTest(source=source):
+                self.assertEqual(to_mathtext(source, calculus=True), expected)
+        self.assertEqual(to_mathtext("pi/2"), r"\frac{\mathit{pi}}{2}")
+        self.assertIsNone(to_mathtext(r"\input{file}"))
+        self.assertIsNone(to_mathtext("x^(1/2"))
+        self.assertIsNone(to_mathtext("unknown(x)"))
+
+    def test_mathtext_render_cache_and_source(self):
+        window = self.window
+        window.reset_document([Cell(text="1/(1+x^2)", operation="DEFINITE_INTEGRAL", lower="-1", upper="1")])
+        window.run_selected()
+        self.wait_for_engine()
+        cell = window.cells[0]
+        source = cell.cell.output.expression
+        result = cell.findChild(FormulaLabel, "result")
+        labels = cell.findChildren(FormulaLabel)
+        for widget in labels:
+            widget.request_render()
+        self.wait_for_mathtext()
+        self.assertTrue(all(widget.mask is not None for widget in labels))
+        self.assertEqual(result.source, source)
+        self.assertFalse(result.pixmap().isNull())
+        self.assertGreaterEqual(result.height(), result.pixmap().deviceIndependentSize().height())
+        QTest.keyClick(result, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(self.app.clipboard().text(), source)
+        color = result.presentation[0]
+        window.set_theme(True)
+        self.assertNotEqual(result.presentation[0], color)
+
+        duplicate = FormulaLabel(source, window.formula_renderer, calculus=True, name="result", points=16)
+        duplicate.resize(500, 80)
+        duplicate.request_render()
+        self.assertIs(duplicate.mask, result.mask)
+        duplicate.resize(10, 80)
+        duplicate.refresh()
+        self.assertEqual(duplicate.text(), source)
+        duplicate.resize(500, 80)
+        duplicate.refresh()
+        self.assertFalse(duplicate.pixmap().isNull())
+        unsupported = FormulaLabel("<unsupported>", window.formula_renderer)
+        unsupported.request_render()
+        self.wait_for_mathtext()
+        self.assertIsNone(unsupported.mask)
+        self.assertEqual(unsupported.text(), unsupported.source)
+        self.assertEqual(unsupported.textFormat(), Qt.TextFormat.PlainText)
+
+    def wait_for_mathtext(self):
+        # QTest.qWait keeps the GIL during most of the native wait on Windows.
+        deadline = time.monotonic() + 15
+        while self.window.formula_renderer.pending and time.monotonic() < deadline:
+            self.app.processEvents()
+            time.sleep(0.01)
+        self.assertFalse(self.window.formula_renderer.pending)
 
 
 if __name__ == "__main__":

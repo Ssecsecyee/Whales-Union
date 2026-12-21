@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import html
-import re
 import sys
 from copy import deepcopy
 from pathlib import Path
@@ -20,18 +18,7 @@ from PySide6.QtWidgets import (
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bindings" / "python"))
 from whales_union import Engine, Operation
 from notebook import Cell, Output, OPERATIONS, VARIABLE_OPERATIONS, encode, load
-
-
-def math_html(expression: str) -> str:
-    """Present simple integer powers typographically while retaining other syntax."""
-    parts = re.split(r"(\^\(-?\d+\)(?!\^)|\^-?\d+(?![\w.^]))", expression)
-    for index, part in enumerate(parts):
-        if index % 2:
-            parts[index] = "<sup>" + html.escape(part[1:].strip("()")) + "</sup>"
-        else:
-            parts[index] = html.escape(part).replace("\n", "<br>")
-            parts[index] = re.sub(r"(?<!\*)\*(?!\*)", " · ", parts[index])
-    return "".join(parts)
+from formula import FormulaLabel, FormulaRenderer, math_html
 
 
 def label(text: str, name: str = "", *, rich: bool = False) -> QLabel:
@@ -88,9 +75,10 @@ class CellWidget(QFrame):
     execute_requested = Signal()
     execute_all_requested = Signal()
 
-    def __init__(self, cell: Cell, number: int):
+    def __init__(self, cell: Cell, number: int, renderer: FormulaRenderer):
         super().__init__()
         self.cell = cell
+        self.renderer = renderer
         self.setObjectName("cell")
         self.setProperty("selected", False)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
@@ -195,6 +183,10 @@ class CellWidget(QFrame):
     def begin_run(self):
         self.state.setText("실행 대기 · 이전 결과" if self.cell.output is not None else "실행 대기")
 
+    def formula(self, expression: str, *, name="step", points=12) -> FormulaLabel:
+        calculus = Operation[self.cell.operation] >= Operation.NORMALIZE_CALCULUS
+        return FormulaLabel(expression, self.renderer, calculus=calculus, name=name, points=points)
+
     def render_output(self, *, expand_steps=False):
         output = self.cell.output
         is_error = output is not None and (output.error or output.status in ("INVALID_REQUEST", "ENGINE_ERROR", "INTERNAL_ERROR"))
@@ -224,7 +216,7 @@ class CellWidget(QFrame):
 
         self.output_layout.addWidget(label("결과", "section"))
         if output.expression:
-            self.output_layout.addWidget(label(math_html(output.expression), "result", rich=True))
+            self.output_layout.addWidget(self.formula(output.expression, name="result", points=16))
             copy = QPushButton("원본 수식 복사")
             copy.setObjectName("copy")
             copy.clicked.connect(lambda: QApplication.clipboard().setText(output.expression))
@@ -234,14 +226,22 @@ class CellWidget(QFrame):
         elif output.status == "ALL_REAL_NUMBERS":
             self.output_layout.addWidget(label("모든 실수가 해입니다."))
         if output.roots:
-            self.output_layout.addWidget(label("실수 해  ·  " + ", ".join(map(math_html, output.roots)), rich=True))
+            self.output_layout.addWidget(label("실수 해", "section"))
+            self.output_layout.addWidget(self.formula(", ".join(output.roots)))
         if output.primitive:
-            self.output_layout.addWidget(label("원시함수  ·  " + math_html(output.primitive), rich=True))
-            self.output_layout.addWidget(label("F(하한) = " + math_html(output.lower_value) + "    F(상한) = " + math_html(output.upper_value), rich=True))
+            self.output_layout.addWidget(label("원시함수", "section"))
+            self.output_layout.addWidget(self.formula(output.primitive))
+            endpoints = QWidget()
+            layout = QHBoxLayout(endpoints)
+            layout.setContentsMargins(0, 0, 0, 0)
+            for title, value in (("F(하한) =", output.lower_value), ("F(상한) =", output.upper_value)):
+                layout.addWidget(label(title, "muted"))
+                layout.addWidget(self.formula(value), 1)
+            self.output_layout.addWidget(endpoints)
         if output.conditions:
             self.output_layout.addWidget(label("정의역 조건", "section"))
             for condition in output.conditions:
-                self.output_layout.addWidget(label(condition))
+                self.output_layout.addWidget(self.formula(condition, name="condition", points=11))
         if output.steps:
             self.steps_button = QPushButton(f"▸ 풀이 단계 {len(output.steps)}개")
             self.steps_button.setObjectName("copy")
@@ -262,7 +262,7 @@ class CellWidget(QFrame):
             layout.setSpacing(7)
             for index, step in enumerate(steps, 1):
                 layout.addWidget(label(f"{index}. {step['rule_id']}", "muted"))
-                layout.addWidget(label(math_html(step["before"]) + " → " + math_html(step["after"]), "step", rich=True))
+                layout.addWidget(self.formula(step["before"] + " → " + step["after"]))
             self.output_layout.addWidget(self.steps_box)
         if self.steps_box is not None:
             self.steps_box.setVisible(expanded)
@@ -276,6 +276,7 @@ class NotebookWindow(QMainWindow):
         self.active: CellWidget | None = None
         self.path: Path | None = None
         self.dirty = False
+        self.formula_renderer = FormulaRenderer(self)
         self.worker: EngineThread | None = None
         self.pending_results: list[tuple[int, Output]] = []
         self.engine_finished = False
@@ -412,6 +413,9 @@ class NotebookWindow(QMainWindow):
             .replace("$muted", colors["muted"]).replace("$line", colors["line"])
             .replace("$accent", colors["accent"]).replace("$error", colors["error"])
             .replace("$hover", colors["hover"]))
+        for widget in self.findChildren(FormulaLabel):
+            if widget.mask is not None:
+                widget.refresh(QColor(colors["text"]))
 
     def focus_changed(self, _old, widget):
         while widget is not None:
@@ -432,7 +436,7 @@ class NotebookWindow(QMainWindow):
     def add_cell(self, cell: Cell, *, mark_dirty=True, focus=True):
         if self.worker is not None:
             return
-        widget = CellWidget(cell, len(self.cells) + 1)
+        widget = CellWidget(cell, len(self.cells) + 1, self.formula_renderer)
         widget.selected.connect(self.select_cell)
         widget.changed.connect(self.mark_dirty)
         widget.execute_requested.connect(self.run_selected)
@@ -622,6 +626,7 @@ class NotebookWindow(QMainWindow):
             self.statusBar().showMessage("실행 완료 후 창을 닫을 수 있습니다.")
             event.ignore()
         elif self.confirm_discard():
+            self.formula_renderer.shutdown()
             event.accept()
         else:
             event.ignore()
