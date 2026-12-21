@@ -12,6 +12,9 @@ Out[n] indexes all non-text evaluation attempts (including failures, plots
 and function definitions); % refers to the latest referenceable result.
 The default stepwise-expansion operation can use the exact calculus
 normalizer on session references that require elementary functions.
+Graph commands return transient PlotData with scalar references disabled.
+Advanced graph coordinate expressions and ranges are resolved in this session;
+style options retain their literal values and the source cell is untouched.
 Reset before replaying a document. Call evaluate serially for a session.
 """
 
@@ -22,12 +25,13 @@ from dataclasses import dataclass, replace
 
 from whales_union import Operation
 
+from advanced_commands import ADVANCED_GRAPH_COMMANDS, parse_advanced_command
 from commands import (
     COMMAND_ARITIES, FUNCTION_ALIASES, _arguments, _range, _variable, command_name,
     parse_command,
 )
 from notebook import Cell, Output, PLOT_KINDS, VARIABLE_OPERATIONS
-from plot import PlotData, sample_plot
+from plot import PlotData, PlotSpec, sample_plot, sample_plot_spec
 
 
 _IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
@@ -40,7 +44,7 @@ _PLOT_TOKEN = re.compile(
     r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
     r"|[A-Za-z][A-Za-z0-9_]*|[^\s]"
 )
-_RESERVED = set(COMMAND_ARITIES) | {"Out", "pi", "Pi", "E", "e"}
+_RESERVED = set(COMMAND_ARITIES) | set(ADVANCED_GRAPH_COMMANDS) | {"Out", "pi", "Pi", "E", "e"}
 _MAX_EXPRESSION = 8192
 _MAX_DEPTH = 32
 
@@ -168,8 +172,10 @@ class NotebookSession:
                         if len(values) != len(definition.parameters):
                             raise ValueError(f"{token} 함수의 인수 개수가 올바르지 않습니다.")
                         local = dict(zip(definition.parameters, values))
+                        # Function bodies always use native math syntax, even when
+                        # their already-resolved arguments are graph expressions.
                         body = self._expand(definition.body, local, (*active, token),
-                                            numeric=numeric, depth=depth + 1)
+                                            depth=depth + 1)
                         piece = f"({body})"
                     else:
                         if len(values) != 1:
@@ -202,6 +208,14 @@ class NotebookSession:
     def _bound_scope(self, variables: list[str]) -> dict[str, str]:
         return {variable: variable for variable in variables}
 
+    def _expanded_ranges(self, ranges: list[tuple[str, str, str]], *, numeric: bool) -> list[str]:
+        return [
+            "{" + ",".join((
+                variable, self._expand(lower, numeric=numeric), self._expand(upper, numeric=numeric),
+            )) + "}"
+            for variable, lower, upper in ranges
+        ]
+
     def _command(self, source: str, name: str) -> Cell:
         match = re.match(r"\s*[A-Za-z][A-Za-z0-9_]*\s*", source)
         fields = _arguments(source[match.end():].rstrip())
@@ -218,16 +232,38 @@ class NotebookSession:
 
         fields[0] = self._expand(fields[0], self._bound_scope(variables), numeric=numeric)
         if ranges:
-            fields[1:] = [
-                "{" + ",".join((
-                    variable, self._expand(lower, numeric=numeric), self._expand(upper, numeric=numeric),
-                )) + "}"
-                for variable, lower, upper in ranges
-            ]
+            fields[1:] = self._expanded_ranges(ranges, numeric=numeric)
         return parse_command(name + "[" + ",".join(fields) + "]")
 
-    def _request(self, cell: Cell) -> Cell:
+    def _advanced_command(self, source: str, name: str) -> PlotSpec:
+        if len(source) > _MAX_EXPRESSION:
+            raise ValueError("그래프 명령이 너무 깁니다.")
+        _, expression_count, range_count = ADVANCED_GRAPH_COMMANDS[name]
+        fields = _arguments(source[source.index("["):].rstrip())
+        required = 1 + range_count
+        if len(fields) < required:
+            raise ValueError(f"{name} 명령의 수식과 범위를 확인하세요.")
+        ranges = [_range(field) for field in fields[1:required]]
+        scope = self._bound_scope([variable for variable, _, _ in ranges])
+        if expression_count > 1:
+            if not fields[0].startswith("{"):
+                raise ValueError("매개변수 곡선의 좌표 수식을 중괄호로 묶으세요.")
+            expressions = _arguments(fields[0])
+            if len(expressions) != expression_count:
+                raise ValueError(f"매개변수 곡선에는 좌표 수식 {expression_count}개가 필요합니다.")
+            resolved = [self._expand(expression, scope, numeric=True) for expression in expressions]
+            fields[0] = "{" + ",".join(resolved) + "}"
+        else:
+            fields[0] = self._expand(fields[0], scope, numeric=True)
+        fields[1:required] = self._expanded_ranges(ranges, numeric=True)
+        # The existing parser owns option syntax and typed style validation.
+        # Forward the option fields verbatim without session substitution.
+        return parse_advanced_command(name + "[" + ",".join(fields) + "]")
+
+    def _request(self, cell: Cell) -> Cell | PlotSpec:
         name = command_name(cell.text) if cell.kind == "math" else None
+        if name in ADVANCED_GRAPH_COMMANDS:
+            return self._advanced_command(cell.text, name)
         if name in COMMAND_ARITIES:
             return self._command(cell.text, name)
         if cell.kind in PLOT_KINDS:
@@ -332,7 +368,10 @@ class NotebookSession:
                 output, kind = self._define(definition)
             else:
                 request = self._request(cell)
-                if request.kind in PLOT_KINDS:
+                if isinstance(request, PlotSpec):
+                    output = sample_plot_spec(request)
+                    kind = "plot"
+                elif request.kind in PLOT_KINDS:
                     output = sample_plot(request)
                     kind = "plot"
                 else:
