@@ -95,6 +95,11 @@ class Cell:
     y_upper: str = "5"
     plot_ready: bool = False
 
+    @property
+    def has_saved_result(self) -> bool:
+        """Only recorded execution attempts participate in document restoration."""
+        return self.kind != "text" and (self.output is not None or self.plot_ready)
+
     def execution_request(self) -> Cell:
         """Resolve a command without changing the original document cell."""
         if self.kind == "math":
