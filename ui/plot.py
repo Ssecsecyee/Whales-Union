@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field
 
 import numpy as np
 
@@ -20,6 +20,102 @@ _OPERATORS = {ast.Add: np.add, ast.Sub: np.subtract, ast.Mult: np.multiply,
               ast.Div: np.divide, ast.Pow: np.power}
 _EXPRESSION = re.compile(r"[0-9a-zA-Z.+*/^() \t-]+")
 _BOUND = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+_AXIS = re.compile(r"[A-Za-z][A-Za-z0-9]*")
+_CONSTANTS = {"pi": np.pi, "E": np.e, "e": np.e}
+_SPEC_FIELDS = {
+    "plot2d": (1, 1), "plot3d": (1, 2),
+    "parametric2d": (2, 1), "parametric3d": (3, 1),
+    "density": (1, 2), "contour": (1, 2),
+}
+LINE_COLORS = {
+    "blue": "#3478bf", "orange": "#e68a32", "green": "#29966c",
+    "red": "#d34f55", "purple": "#9467bd", "gray": "#808b96",
+}
+COLOR_MAPS = ("viridis", "plasma", "inferno", "magma", "cividis", "coolwarm", "turbo")
+LINE_STYLES = ("solid", "dashed", "dotted", "dashdot")
+
+
+@dataclass(frozen=True)
+class PlotStyle:
+    """Finite, JSON-compatible view settings shared with the notebook adapter."""
+
+    colormap: str = "viridis"
+    line_color: str = "blue"
+    line_style: str = "solid"
+    line_width: float = 1.5
+    axes: bool = True
+    grid: bool = True
+    colorbar: bool = False
+    levels: int = 12
+
+    def __post_init__(self):
+        if self.colormap not in COLOR_MAPS:
+            raise ValueError("지원하지 않는 색맵입니다.")
+        if not isinstance(self.line_color, str) or self.line_color not in LINE_COLORS:
+            raise ValueError("지원하지 않는 선 색상입니다.")
+        if self.line_style not in LINE_STYLES:
+            raise ValueError("지원하지 않는 선 모양입니다.")
+        if type(self.line_width) not in (float, int) or not 0.5 <= self.line_width <= 4:
+            raise ValueError("선 두께는 0.5에서 4 사이여야 합니다.")
+        if any(type(value) is not bool for value in (self.axes, self.grid, self.colorbar)):
+            raise ValueError("축·격자·색상표 설정은 참 또는 거짓이어야 합니다.")
+        if type(self.levels) is not int or not 3 <= self.levels <= 64:
+            raise ValueError("등고선 수는 3에서 64 사이의 정수여야 합니다.")
+
+
+@dataclass(frozen=True)
+class PlotSpec:
+    """Reproducible source, ranges and style. Sample arrays are intentionally transient."""
+
+    kind: str
+    expressions: tuple[str, ...]
+    ranges: tuple[tuple[str, str, str], ...]
+    style: PlotStyle = field(default_factory=PlotStyle)
+
+    def __post_init__(self):
+        if not isinstance(self.kind, str) or self.kind not in _SPEC_FIELDS:
+            raise ValueError("지원하지 않는 그래프 종류입니다.")
+        expression_count, range_count = _SPEC_FIELDS[self.kind]
+        if not isinstance(self.expressions, tuple) or len(self.expressions) != expression_count:
+            raise ValueError("그래프 수식 개수를 확인하세요.")
+        if not isinstance(self.ranges, tuple) or len(self.ranges) != range_count:
+            raise ValueError("그래프 범위 개수를 확인하세요.")
+        if not isinstance(self.style, PlotStyle):
+            raise ValueError("그래프 스타일이 올바르지 않습니다.")
+        for expression in self.expressions:
+            if not isinstance(expression, str):
+                raise ValueError("그래프 수식은 문자열이어야 합니다.")
+        names = set()
+        for interval in self.ranges:
+            if (not isinstance(interval, tuple) or len(interval) != 3
+                    or not all(isinstance(value, str) for value in interval)):
+                raise ValueError("그래프 범위는 변수·시작값·끝값 문자열이어야 합니다.")
+            name, lower, upper = interval
+            if (not _AXIS.fullmatch(name) or name in _CONSTANTS
+                    or name in _FUNCTIONS or name in names):
+                raise ValueError("그래프 범위의 변수는 서로 다른 영문 식별자여야 합니다.")
+            names.add(name)
+            _bounds(lower, upper, name)
+
+    def to_dict(self) -> dict:
+        return {
+            "kind": self.kind, "expressions": list(self.expressions),
+            "ranges": [list(interval) for interval in self.ranges],
+            "style": asdict(self.style),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> PlotSpec:
+        try:
+            if not isinstance(data["expressions"], list) or not isinstance(data["ranges"], list):
+                raise ValueError("그래프 수식과 범위는 배열이어야 합니다.")
+            if not all(isinstance(interval, list) for interval in data["ranges"]):
+                raise ValueError("그래프 범위는 배열이어야 합니다.")
+            return cls(data["kind"], tuple(data["expressions"]),
+                       tuple(tuple(interval) for interval in data["ranges"]),
+                       PlotStyle(**data.get("style", {})))
+        except (KeyError, TypeError, AttributeError) as exc:
+            raise ValueError("저장된 그래프 설정이 올바르지 않습니다.") from exc
 
 
 @dataclass(eq=False)
@@ -27,6 +123,13 @@ class PlotData:
     x: np.ndarray
     y: np.ndarray
     z: np.ndarray | None = None
+    kind: str | None = None
+    style: PlotStyle = field(default_factory=PlotStyle)
+    axis_names: tuple[str, str, str] = ("x", "y", "z")
+
+    @property
+    def plot_kind(self) -> str:
+        return self.kind or ("plot2d" if self.z is None else "plot3d")
 
 
 def _bounds(lower: str, upper: str, axis: str) -> tuple[float, float]:
@@ -56,7 +159,10 @@ def _expression_tree(source: str) -> ast.expr:
 
 def _value(node: ast.expr, coordinates: dict, barriers: list, *, denominator=False):
     if isinstance(node, ast.Constant) and type(node.value) in (int, float):
-        value = float(node.value)
+        try:
+            value = float(node.value)
+        except OverflowError as exc:
+            raise ValueError("그래프 숫자가 너무 큽니다.") from exc
         if math.isfinite(value):
             return value
     if isinstance(node, ast.Name) and node.id in coordinates:
@@ -102,26 +208,52 @@ def _mask_poles(values: np.ndarray, barriers: list):
     values[invalid] = np.nan
 
 
-def sample_plot(cell) -> PlotData:
-    """Evaluate only the allowlisted AST nodes over a fixed-size floating-point grid."""
-    tree = _expression_tree(cell.text)
-    x_bounds = _bounds(cell.lower, cell.upper, "x")
-    surface = cell.kind == "plot3d"
-    x = np.linspace(*x_bounds, 65 if surface else 1201)
-    coordinates = {"x": x, "pi": np.pi, "E": np.e, "e": np.e}
-    if surface:
-        y_bounds = _bounds(cell.y_lower, cell.y_upper, "y")
-        x, y = np.meshgrid(x, np.linspace(*y_bounds, 65))
-        coordinates.update(x=x, y=y)
-
+def _sample(source: str, coordinates: dict, shape: tuple[int, ...]) -> np.ndarray:
+    tree = _expression_tree(source)
     with np.errstate(all="ignore"):
         barriers = []
-        values = np.broadcast_to(_value(tree, coordinates, barriers), x.shape).copy()
+        values = np.broadcast_to(_value(tree, coordinates, barriers), shape).astype(float, copy=True)
         _mask_poles(values, barriers)
-        valid = np.isfinite(values)
-        connected = valid[:-1] & valid[1:]
-        if surface:
-            connected = connected[:, :-1] & connected[:, 1:]
+    return values
+
+
+def _require_connected(valid: np.ndarray):
+    connected = valid[:-1] & valid[1:]
+    if valid.ndim == 2:
+        connected = connected[:, :-1] & connected[:, 1:]
     if not connected.any():
         raise ValueError("이 범위에서 그릴 수 있는 연속 표본이 없습니다.")
-    return PlotData(x, y, values) if surface else PlotData(x, values)
+
+
+def sample_plot_spec(spec: PlotSpec) -> PlotData:
+    """Sample real expressions over the same bounded line/mesh grids as legacy plots."""
+    grid = len(spec.ranges) == 2
+    names = [name for name, _, _ in spec.ranges]
+    axes = [np.linspace(*_bounds(lower, upper, name), 65 if grid else 1201)
+            for name, lower, upper in spec.ranges]
+    if grid:
+        axes = list(np.meshgrid(*axes))
+    coordinates = dict(_CONSTANTS)
+    coordinates.update(zip(names, axes))
+    sampled = [_sample(source, coordinates, axes[0].shape) for source in spec.expressions]
+
+    valid = np.logical_and.reduce([np.isfinite(values) for values in sampled])
+    _require_connected(valid)
+    if spec.kind.startswith("parametric"):
+        for values in sampled:
+            values[~valid] = np.nan
+        return PlotData(*sampled, kind=spec.kind, style=spec.style)
+    if grid:
+        return PlotData(*axes, sampled[0], kind=spec.kind, style=spec.style,
+                        axis_names=(names[0], names[1], "z"))
+    return PlotData(axes[0], sampled[0], kind=spec.kind, style=spec.style,
+                    axis_names=(names[0], "y", "z"))
+
+
+def sample_plot(cell) -> PlotData:
+    """Preserve the existing Cell-based scalar plot interface."""
+    ranges = (("x", cell.lower, cell.upper),)
+    if cell.kind == "plot3d":
+        ranges += (("y", cell.y_lower, cell.y_upper),)
+    kind = "plot3d" if cell.kind == "plot3d" else "plot2d"
+    return sample_plot_spec(PlotSpec(kind, (cell.text,), ranges))
