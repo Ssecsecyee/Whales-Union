@@ -97,6 +97,23 @@ python -c "from whales_union import Engine, Operation; print(Engine().execute(Op
 
 Linux에서는 `PYTHONPATH=bindings/python python3 -c 'from whales_union import Engine, Operation; print(Engine().execute(Operation.DIFFERENTIATE_STEPS, "sin(x^2)").expression)'`을 실행한다. `Engine()`은 패키지 인접 위치 및 CMake 프리셋 출력에서 라이브러리를 찾으며, 다른 위치는 `Engine(library_path=...)` 또는 `WHALES_UNION_LIBRARY`로 지정할 수 있다. `Result`에는 상태, 수식, 오류, 단계별 풀이, 조건, 근, 정적분의 원시함수 및 끝점 값이 포함된다.
 
+### Windows x64 데스크톱 패키징
+
+Windows x64 [CPython 3.14](https://docs.python.org/3.14/using/windows.html)와 Release 빌드의 `whales_union_api.dll`을 사용한다. CPython에서 만든 격리된 가상환경에 [패키징 의존성](../tools/windows-requirements.txt)을 설치한 뒤 저장소 루트에서 실행한다. 아래 라이선스 파일 경로를 실제 사용한 배포본에 맞게 지정한다.
+
+```powershell
+python -m venv build/windows-bundle-venv
+$buildPython = 'build/windows-bundle-venv/Scripts/python.exe'
+& $buildPython -m pip install -r tools/windows-requirements.txt
+& $buildPython tools/build_windows.py --dll build/windows-release/api/whales_union_api.dll `
+    --symengine-license 'C:\path\to\symengine\LICENSE' `
+    --boost-license 'C:\path\to\boost\LICENSE_1_0.txt'
+```
+
+Python 배포본의 라이선스 파일명이 다르면 `--python-license`로 지정한다. 빌드 결과는 `dist/Whales-Union-v<버전>-windows-x64.zip`이다. 압축을 풀고 `Whales Union.exe`를 실행한다. 함께 포함된 `_internal` 폴더에는 Python, Qt, Matplotlib, 글꼴과 연산 DLL이 들어 있다. 소스, 개발 환경 및 Docker 없이 실행할 수 있다.
+
+`VERSION`은 앱 파일 버전과 배포 ZIP 이름에 사용한다. 릴리스 검증 뒤 동일 소스 커밋에 `v<버전>` 태그를 부여한다. 배포 후보는 별도 `release/<버전>` 브랜치에서 관리할 수 있다. 테스트 시 ZIP을 다른 폴더에 풀고 외부 Python 및 연산 DLL 경로 없이 앱 실행, 수식 계산, 그래프 표시, 문서 저장·열기를 확인한다.
+
 ## Git 운영
 
 | 브랜치 | 용도 |

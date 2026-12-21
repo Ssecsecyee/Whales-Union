@@ -1,6 +1,10 @@
 # Whales Union
 
-로컬 PC에서 오프라인으로 수식·기호 연산과 시각화를 수행하는 오픈소스 수학 노트북 애플리케이션. Mathematica의 커널·작업 환경을 설계 참조로 삼고, WolframAlpha식 자연어 질의는 후속 확장으로 개발한다. 현재는 C++ 연산 엔진을 우선 개발하고 있다.
+로컬 PC에서 오프라인으로 수식·기호 연산과 시각화를 수행하는 수학 노트북 애플리케이션. Mathematica의 커널·작업 환경을 설계 참조로 삼고, WolframAlpha식 자연어 질의는 후속 확장으로 개발한다.
+
+## Windows 앱
+
+Windows x64 배포 ZIP을 풀고 폴더 안의 `Whales Union.exe`를 실행한다. `graphs.wun`을 열고 `Ctrl+Shift+Enter`를 누르면 2D·3D 그래프와 수식 전개를 함께 시험할 수 있다. 소스에서 배포 ZIP을 만들려면 [Windows 패키징 절차](doc/development.md#windows-x64-데스크톱-패키징)를 따른다.
 
 ## 시작하기
 
