@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QIODevice, QSaveFile, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QAction, QCloseEvent, QFont, QKeySequence, QPalette, QColor, QShortcut
+from PySide6.QtGui import QAction, QCloseEvent, QFont, QIcon, QKeySequence, QPalette, QColor, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
     QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
@@ -404,6 +404,7 @@ class NotebookGroup:
 class NotebookWindow(QMainWindow):
     def __init__(self, library: str | None = None):
         super().__init__()
+        self.setWindowIcon(QIcon(str(Path(__file__).resolve().parent / "assets/icons/whales-union.ico")))
         self.library = library
         self.cells: list[CellWidget] = []
         self.groups: list[NotebookGroup] = []
@@ -1133,6 +1134,7 @@ def main():
     app.setStyle("Fusion")
     app.setFont(QFont("Malgun Gothic", 10))
     window = NotebookWindow(args.library)
+    app.setWindowIcon(window.windowIcon())
     if args.document:
         window.open_path(args.document)
     window.show()

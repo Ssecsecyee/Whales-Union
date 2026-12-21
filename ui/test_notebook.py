@@ -47,6 +47,13 @@ class NotebookTests(unittest.TestCase):
             QTest.qWait(10)
         self.assertIsNone(self.window.worker)
 
+    def test_runtime_brand_icon(self):
+        icon = self.window.windowIcon()
+        self.assertFalse(icon.isNull())
+        for size in (16, 32, 64, 256):
+            with self.subTest(size=size):
+                self.assertFalse(icon.pixmap(size, size).isNull())
+
     def test_math_templates_cursor_slots_and_native_undo(self):
         window = self.window
         editor = window.cells[0].editor
