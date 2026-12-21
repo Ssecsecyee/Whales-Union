@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -125,17 +126,42 @@ class Cell:
         )
 
 
-def encode(cells: list[Cell]) -> bytes:
+@dataclass(frozen=True)
+class CellGroup:
+    first: int
+    last: int
+    collapsed: bool
+
+
+def encode(cells: list[Cell], groups: Sequence[CellGroup] = ()) -> bytes:
     document = {"format": FORMAT, "version": VERSION, "cells": [asdict(cell) for cell in cells]}
+    if groups:
+        document["groups"] = [asdict(group) for group in groups]
     return (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
 def load(path: Path) -> list[Cell]:
+    cells, _ = load_document(path)
+    return cells
+
+
+def load_document(path: Path) -> tuple[list[Cell], list[CellGroup]]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         version = data["version"]
         if data["format"] != FORMAT or type(version) is not int or version not in (1, VERSION):
             raise ValueError("지원하지 않는 노트북 형식 또는 버전입니다.")
-        return [Cell.from_dict(cell, version) for cell in items(data["cells"])]
+        cells = [Cell.from_dict(cell, version) for cell in items(data["cells"])]
+        groups = []
+        previous = -1
+        if version == VERSION:
+            for record in items(data.get("groups", [])):
+                first, last, collapsed = record["first"], record["last"], record["collapsed"]
+                if (type(first) is not int or type(last) is not int or type(collapsed) is not bool
+                        or not previous < first < last < len(cells)):
+                    raise ValueError("셀 묶음 범위가 올바르지 않습니다.")
+                groups.append(CellGroup(first, last, collapsed))
+                previous = last
+        return cells, groups
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise ValueError(f"노트북 문서가 올바르지 않습니다. {exc}") from exc

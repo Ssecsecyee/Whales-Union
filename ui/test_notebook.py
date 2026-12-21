@@ -13,7 +13,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QToolButton
 
 from main import NotebookWindow, math_html
-from notebook import Cell, load
+from notebook import Cell, CellGroup, load, load_document
 from formula import FormulaLabel, to_mathtext
 
 
@@ -65,6 +65,58 @@ class NotebookTests(unittest.TestCase):
         buttons[window.theme_action].click()
         self.assertTrue(window.dark)
         self.assertTrue(window.theme_action.isChecked())
+
+    def test_cell_group_fold_execution_and_save(self):
+        window = self.window
+        window.reset_document([Cell(kind="text", text="연습"), Cell(text="(x+1)^2"), Cell(text="x+2")])
+        heading, hidden, tail = window.cells
+        heading.editor.setFocus()
+        QTest.keyClick(heading.editor, Qt.Key.Key_PageDown,
+                       Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+        self.assertEqual(window.selected_cells(), [heading, hidden])
+        window.group_action.trigger()
+        self.assertEqual(window.groups[0].first, heading)
+        window.groups[0].header.click()
+        self.app.processEvents()
+        self.assertTrue(hidden.isHidden())
+        self.assertFalse(heading.isHidden())
+        self.assertFalse(tail.isHidden())
+        window.run_all()
+        self.wait_for_engine()
+        self.assertTrue(hidden.isHidden())
+        self.assertEqual(hidden.cell.output.expression, "1 + 2*x + x^2")
+        self.assertEqual(tail.cell.output.expression, "2 + x")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "group.wun"
+            self.assertTrue(window.write_path(path))
+            cells, groups = load_document(path)
+            self.assertEqual(groups, [CellGroup(0, 1, True)])
+            self.assertEqual([cell.text for cell in cells], ["연습", "(x+1)^2", "x+2"])
+            self.assertTrue(window.open_path(path))
+            heading, hidden, tail = window.cells
+            self.assertTrue(hidden.isHidden())
+            self.assertEqual(hidden.cell.output.expression, "1 + 2*x + x^2")
+            heading.editor.setFocus()
+            window.math_action.trigger()
+            self.assertEqual(window.cells[2], window.active)
+            self.assertEqual(window.groups[0].last, hidden)
+            window.select_cell(heading)
+            window.toggle_group_action.trigger()
+            self.assertFalse(hidden.isHidden())
+            window.select_cell(hidden)
+            window.delete_cell()
+            self.assertFalse(window.groups)
+
+    def test_shift_click_cell_rails_selects_contiguous_range(self):
+        window = self.window
+        window.reset_document([Cell() for _ in range(4)])
+        QTest.mouseClick(window.cells[1].cell_rail, Qt.MouseButton.LeftButton)
+        QTest.mouseClick(window.cells[3].cell_rail, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ShiftModifier)
+        self.assertEqual(window.selected_cells(), window.cells[1:4])
+        window.group_action.trigger()
+        self.assertEqual(len(window.groups), 1)
+        window.ungroup_action.trigger()
+        self.assertFalse(window.groups)
 
     def test_shortcut_and_edit_invalidate_result(self):
         cell = self.window.cells[0]

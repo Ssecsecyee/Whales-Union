@@ -108,6 +108,17 @@ class GraphNotebookTests(unittest.TestCase):
             original_zlim = surface.plot_widget.axes.get_zlim()
             drag(surface.plot_widget, 3)
             self.assertNotEqual(surface.plot_widget.axes.get_zlim(), original_zlim)
+            surface_canvas = surface.plot_widget.canvas
+            surface_angles = (surface.plot_widget.axes.elev, surface.plot_widget.axes.azim)
+            window.select_range(line, False)
+            window.select_range(surface, True)
+            window.group_action.trigger()
+            window.toggle_group_action.trigger()
+            self.assertTrue(surface.isHidden())
+            window.toggle_group_action.trigger()
+            self.assertIs(surface_canvas, surface.plot_widget.canvas)
+            self.assertEqual(surface_angles, (surface.plot_widget.axes.elev, surface.plot_widget.axes.azim))
+            window.toggle_group_action.trigger()
 
             with tempfile.TemporaryDirectory() as directory:
                 path = Path(directory) / "graphs.wun"
@@ -116,6 +127,7 @@ class GraphNotebookTests(unittest.TestCase):
                 wait()
                 self.assertTrue(all(w.plot_widget is not None for w in window.cells if w.is_plot))
                 self.assertEqual(len(window.cells), 3)
+                self.assertTrue(window.cells[1].isHidden())
                 self.assertFalse(window.dirty)
                 line = next(w for w in window.cells if w.is_plot)
                 line.editor.setPlainText("sqrt(-1)")
