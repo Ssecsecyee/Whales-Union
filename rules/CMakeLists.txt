@@ -1,4 +1,5 @@
 add_library(wu_rules src/collect.cpp src/steps.cpp src/factor.cpp src/equation.cpp src/derivative.cpp src/integral.cpp src/definite_integral.cpp)
+set_target_properties(wu_rules PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(wu_rules PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(wu_rules PRIVATE wu_core wu_symengine)
 
