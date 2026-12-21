@@ -234,7 +234,7 @@ static void test_calculus_conditions(void)
     wu_request input = request(WU_OP_DIFFERENTIATE_STEPS, "log(abs(x))");
     wu_response* response = execute(&input, WU_STATUS_OK);
     if (response != NULL) {
-        CHECK(compact_equal(wu_response_expression(response), "1/x"));
+        CHECK(compact_equal(wu_response_expression(response), "x^(-1)"));
         CHECK(has_condition(response, "x!=0"));
         CHECK(has_rule(response, "DIFF_CHAIN", "x"));
         CHECK(wu_response_root_count(response) == 0);

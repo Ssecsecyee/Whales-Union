@@ -1,6 +1,7 @@
 """Integration tests for the public stdlib Python bridge and native kernel."""
 
 from dataclasses import FrozenInstanceError
+from concurrent.futures import ThreadPoolExecutor
 import gc
 from pathlib import Path
 import sys
@@ -121,12 +122,12 @@ class KernelApiTests(unittest.TestCase):
         self.assertEqual(normalized.steps, ())
 
         direct = self.engine.execute(Operation.DIFFERENTIATE, "log(abs(x))")
-        self.assert_success(direct, "1/x")
+        self.assert_success(direct, "x^(-1)")
         self.assertIn("x!=0", tuple(map(compact, direct.conditions)))
         self.assertEqual(direct.steps, ())
 
         differentiated = self.engine.execute(Operation.DIFFERENTIATE_STEPS, "log(abs(t))", variable="t")
-        self.assert_success(differentiated, "1/t")
+        self.assert_success(differentiated, "t^(-1)")
         self.assertIn("t!=0", tuple(map(compact, differentiated.conditions)))
         self.assertEqual(differentiated.steps[-1].rule_id, "DIFF_CHAIN")
         self.assertEqual(compact(differentiated.steps[-1].before), "log(abs(t))")
@@ -226,6 +227,15 @@ class KernelApiTests(unittest.TestCase):
             integral.expression = "changed"
         with self.assertRaises(FrozenInstanceError):
             saved_steps[-1].after = "changed"
+
+    def test_concurrent_calls(self):
+        def calculate(coefficient):
+            result = self.engine.execute(Operation.DIFFERENTIATE_STEPS, f"{coefficient}*x^2")
+            return result, f"{2 * coefficient}*x"
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for result, expected in pool.map(calculate, range(1, 65)):
+                self.assert_success(result, expected)
 
     def test_invalid_library_paths(self):
         with tempfile.TemporaryDirectory() as directory:
