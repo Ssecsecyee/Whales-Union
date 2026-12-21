@@ -21,8 +21,9 @@ from PySide6.QtWidgets import (
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bindings" / "python"))
 from whales_union import Engine, Operation
 from notebook import Cell, CellGroup, Output, OPERATIONS, PLOT_KINDS, VARIABLE_OPERATIONS, encode, load_document
-from commands import command_name, plot_axis_names
-from formula import FormulaLabel, FormulaRenderer, math_html
+from commands import command_name, parse_command, plot_axis_names
+from editor import ExpressionEditor, TEMPLATES
+from formula import FormulaLabel, FormulaRenderer, math_html, to_mathtext
 
 if TYPE_CHECKING:
     from plot import PlotData
@@ -117,24 +118,6 @@ class EngineThread(QThread):
             except Exception as exc:
                 output = Output("INTERNAL_ERROR", error=str(exc))
             self.evaluated.emit(index, output)
-
-
-class ExpressionEditor(QPlainTextEdit):
-    execute_requested = Signal()
-    execute_all_requested = Signal()
-
-    def keyPressEvent(self, event):
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            modifiers = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
-            if modifiers == Qt.KeyboardModifier.ShiftModifier:
-                self.execute_requested.emit()
-                event.accept()
-                return
-            if modifiers == (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier):
-                self.execute_all_requested.emit()
-                event.accept()
-                return
-        super().keyPressEvent(event)
 
 
 class CellWidget(QFrame):
@@ -424,6 +407,12 @@ class NotebookWindow(QMainWindow):
         self.path: Path | None = None
         self.dirty = False
         self.formula_renderer = FormulaRenderer(self)
+        self.preview_cell: CellWidget | None = None
+        self.preview_panel: QWidget | None = None
+        self.preview_timer = QTimer(self)
+        self.preview_timer.setSingleShot(True)
+        self.preview_timer.setInterval(250)
+        self.preview_timer.timeout.connect(self.show_input_preview)
         self.worker: EngineThread | None = None
         self.advance_after_run: tuple[CellWidget, QWidget | None] | None = None
         self.pending_results: list[tuple[int, Output | PlotData]] = []
@@ -539,7 +528,19 @@ class NotebookWindow(QMainWindow):
         cell_menu.addSeparator()
         cell_menu.addActions([self.group_action, self.toggle_group_action, self.ungroup_action])
         self.menuBar().addMenu("실행").addActions([self.run_action, self.all_action])
-        self.menuBar().addMenu("보기").addAction(self.theme_action)
+        input_menu = self.menuBar().addMenu("수식 입력")
+        self.template_actions = {}
+        for caption, (template, math_only) in TEMPLATES.items():
+            action = self.action(caption, lambda checked=False, value=template: self.insert_template(value))
+            action.setToolTip("현재 수식 입력의 커서 위치에 삽입")
+            input_menu.addAction(action)
+            self.template_actions[action] = math_only
+        self.preview_action = self.action("수식 입력 미리보기", lambda checked: self.schedule_preview())
+        self.preview_action.setCheckable(True)
+        self.preview_action.setChecked(True)
+        input_menu.addSeparator()
+        input_menu.addAction(self.preview_action)
+        self.menuBar().addMenu("보기").addActions([self.theme_action, self.preview_action])
         self.ribbon = NotebookRibbon((
             ("문서", (self.new_action, self.open_action, self.save_action)),
             ("셀 삽입", (self.math_action, self.text_action, self.plot2d_action, self.plot3d_action)),
@@ -639,6 +640,7 @@ class NotebookWindow(QMainWindow):
 
     def select_range(self, widget: CellWidget, extend: bool):
         previous = self.selected_cells()
+        old_active = self.active
         if extend and self.range_anchor is None:
             self.range_anchor = self.active
         elif not extend:
@@ -652,6 +654,8 @@ class NotebookWindow(QMainWindow):
             if selected not in previous:
                 selected.set_selected(True)
         self.update_actions()
+        if old_active is not widget:
+            self.schedule_preview()
 
     def select_from_rail(self, widget: CellWidget, extend: bool):
         self.select_range(widget, extend)
@@ -661,6 +665,65 @@ class NotebookWindow(QMainWindow):
         self.select_cell(widget)
         widget.editor.setFocus()
         self.scroll.ensureWidgetVisible(widget.editor)
+
+    def insert_template(self, template: str):
+        if self.worker is not None or self.active is None:
+            return
+        editor = self.active.editor
+        if isinstance(editor, ExpressionEditor):
+            editor.setFocus()
+            editor.insert_template(template)
+
+    def clear_preview(self):
+        self.preview_timer.stop()
+        if self.preview_panel is not None:
+            self.preview_cell.layout.removeWidget(self.preview_panel)
+            self.preview_panel.hide()
+            self.preview_panel.deleteLater()
+            self.preview_cell = self.preview_panel = None
+
+    def schedule_preview(self):
+        self.clear_preview()
+        if (self.preview_action.isChecked() and self.worker is None and self.active is not None
+                and self.active.cell.kind != "text" and 0 < len(self.active.cell.text) <= 600):
+            self.preview_timer.start()
+
+    def show_input_preview(self):
+        cell = self.active
+        if cell is None or self.worker is not None or not self.preview_action.isChecked():
+            return
+        source = cell.cell.text
+        if not source.strip() or len(source) > 600:
+            return
+        title = "입력 미리보기"
+        calculus = cell.is_plot or Operation[cell.cell.operation] >= Operation.NORMALIZE_CALCULUS
+        command = command_name(source) if cell.cell.kind == "math" else None
+        if command:
+            # Preview only the math argument of recognized calculation commands.
+            if command not in ("Expand", "D", "Integrate"):
+                return
+            try:
+                request = parse_command(source)
+            except ValueError:
+                return
+            source = request.text
+            calculus = Operation[request.operation] >= Operation.NORMALIZE_CALCULUS
+            title = "명령 수식 인수"
+        if to_mathtext(source, calculus=calculus) is None:
+            return
+        panel = QWidget()
+        layout = QHBoxLayout(panel)
+        layout.setContentsMargins(4, 0, 0, 0)
+        layout.addWidget(label(title, "muted"))
+        formula = FormulaLabel(source, self.formula_renderer, calculus=calculus, name="previewFormula", points=13)
+        layout.addWidget(formula, 1)
+        self.preview_cell, self.preview_panel = cell, panel
+        cell.layout.insertWidget(cell.layout.indexOf(cell.editor) + 1, panel)
+
+    def on_cell_changed(self, widget: CellWidget):
+        self.mark_dirty()
+        if self.active is widget:
+            self.schedule_preview()
 
     def navigate_cells(self, offset: int, *, extend=False):
         visible = [widget for widget in self.cells if widget not in self.folded_cells]
@@ -766,7 +829,7 @@ class NotebookWindow(QMainWindow):
         widget = CellWidget(cell, index + 1, self.formula_renderer)
         widget.selected.connect(self.select_cell)
         widget.range_requested.connect(self.select_from_rail)
-        widget.changed.connect(self.mark_dirty)
+        widget.changed.connect(lambda: self.on_cell_changed(widget))
         widget.execute_requested.connect(self.run_selected_from_keyboard)
         widget.execute_all_requested.connect(self.run_all)
         layout_index = self.cell_layout.indexOf(self.cells[index]) if index < len(self.cells) else -1
@@ -792,6 +855,7 @@ class NotebookWindow(QMainWindow):
     def delete_cell(self):
         if self.active is None or self.worker is not None:
             return
+        self.clear_preview()
         index = self.cells.index(self.active)
         group = self.group_for(self.active)
         if group is not None:
@@ -828,6 +892,9 @@ class NotebookWindow(QMainWindow):
         self.delete_action.setEnabled(idle and self.active is not None)
         self.run_action.setEnabled(idle and self.active is not None and self.active.cell.kind != "text")
         self.run_shortcut.setEnabled(self.run_action.isEnabled())
+        for action, math_only in self.template_actions.items():
+            action.setEnabled(idle and self.active is not None and self.active.cell.kind != "text"
+                              and (not math_only or self.active.cell.kind == "math"))
         self.previous_cell_action.setEnabled(bool(self.cells))
         self.next_cell_action.setEnabled(bool(self.cells))
         self.extend_previous_action.setEnabled(bool(self.cells))
@@ -864,6 +931,7 @@ class NotebookWindow(QMainWindow):
     def run(self, indices: list[int], *, mark_dirty=True):
         if self.worker is not None or not indices:
             return
+        self.clear_preview()
         requests = [(index, deepcopy(self.cells[index].cell)) for index in indices]
         self.worker = EngineThread(requests, self.library, self)
         self.engine_finished = False
@@ -957,6 +1025,7 @@ class NotebookWindow(QMainWindow):
         self.document_info.setText(f"셀 {len(self.cells)}개  ·  {'저장되지 않은 변경 사항' if self.dirty else '수학 노트북'}")
 
     def reset_document(self, cells: list[Cell], path: Path | None = None, groups: Sequence[CellGroup] = ()):
+        self.clear_preview()
         self.active = None
         self.range_anchor = None
         for group in self.groups[:]:

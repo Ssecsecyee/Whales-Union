@@ -11,12 +11,14 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt, QElapsedTimer
+from PySide6.QtGui import QInputMethodEvent, QTextCursor
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QToolButton
 
 from main import NotebookWindow, math_html
 from notebook import Cell, CellGroup, load, load_document
 from formula import FormulaLabel, to_mathtext
+from editor import TEMPLATES
 
 
 class NotebookTests(unittest.TestCase):
@@ -43,6 +45,95 @@ class NotebookTests(unittest.TestCase):
         while self.window.worker is not None and elapsed.elapsed() < 10000:
             QTest.qWait(10)
         self.assertIsNone(self.window.worker)
+
+    def test_math_templates_cursor_slots_and_native_undo(self):
+        window = self.window
+        editor = window.cells[0].editor
+        fraction = next(action for action in window.template_actions if action.text() == "분수")
+        editor.setPlainText("x+1")
+        editor.selectAll()
+        fraction.trigger()
+        self.assertEqual(editor.toPlainText(), "(x+1)/(?)")
+        self.assertEqual(editor.textCursor().selectedText(), "?")
+        QTest.keyClicks(editor, "2")
+        QTest.keyClick(editor, Qt.Key.Key_Backtab)
+        self.assertEqual(editor.textCursor().selectedText(), "x+1")
+        QTest.keyClick(editor, Qt.Key.Key_Tab)
+        self.assertEqual(editor.textCursor().selectedText(), "2")
+        QTest.keyClick(editor, Qt.Key.Key_Tab)
+        self.assertFalse(editor.slots)
+        self.assertEqual(editor.toPlainText(), "(x+1)/(2)")
+        QTest.keyClick(editor, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(editor.toPlainText(), "(x+1)/(?)")
+        QTest.keyClick(editor, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(editor.toPlainText(), "x+1")
+        QTest.keyClick(editor, Qt.Key.Key_Y, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(editor.toPlainText(), "(x+1)/(?)")
+        editor.setPlainText("x\ny")
+        editor.moveCursor(QTextCursor.MoveOperation.Start)
+        editor.insert_template(TEMPLATES["근호"][0])
+        self.assertEqual(editor.toPlainText(), "sqrt(?)x\ny")
+        self.assertEqual(editor.textCursor().selectedText(), "?")
+        editor.moveCursor(QTextCursor.MoveOperation.End)
+        QTest.keyClick(editor, Qt.Key.Key_Tab)
+        self.assertFalse(editor.slots)
+        self.assertTrue(editor.toPlainText().endswith("y\t"))
+        editor.setPlainText("")
+        editor.insert_template(TEMPLATES["분수"][0])
+        event = QInputMethodEvent()
+        event.setCommitString("한글")
+        self.app.sendEvent(editor, event)
+        self.assertEqual(editor.toPlainText(), "(한글)/(?)")
+        QTest.keyClick(editor, Qt.Key.Key_Tab)
+        self.assertEqual(editor.textCursor().selectedText(), "?")
+
+    def test_integral_template_execution_and_round_trip(self):
+        window = self.window
+        cell = window.cells[0]
+        editor = cell.editor
+        editor.insert_template(TEMPLATES["정적분"][0])
+        QTest.keyClicks(editor, "sin(x)")
+        for expected in ("x", "0", "1"):
+            QTest.keyClick(editor, Qt.Key.Key_Tab)
+            self.assertEqual(editor.textCursor().selectedText(), expected)
+        QTest.keyClicks(editor, "Pi")
+        QTest.keyClick(editor, Qt.Key.Key_Tab)
+        source = "Integrate[sin(x),{x,0,Pi}]"
+        self.assertEqual(editor.toPlainText(), source)
+        QTest.keyClick(editor, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+        self.wait_for_engine()
+        self.assertEqual(cell.cell.output.expression, "2")
+        self.assertEqual(cell.cell.text, source)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "template.wun"
+            self.assertTrue(window.write_path(path))
+            self.assertEqual(load(path)[0].text, source)
+
+    def test_input_preview_debounced_selected_and_safe(self):
+        window = self.window
+        cell = window.cells[0]
+        cell.editor.setPlainText("sqrt(x)")
+        cell.editor.setPlainText("(x+1)/(x-1)")
+        self.assertTrue(window.preview_timer.isActive())
+        self.assertIsNone(window.preview_panel)
+        QTest.qWait(320)
+        self.assertIs(window.preview_cell, cell)
+        formula = window.preview_panel.findChild(FormulaLabel)
+        self.assertEqual(formula.source, "(x+1)/(x-1)")
+        self.assertIsNone(cell.cell.output)
+        window.add_cell(Cell(text="D[Sin[x],x]"))
+        QTest.qWait(320)
+        self.assertIs(window.preview_cell, window.cells[1])
+        self.assertEqual(window.preview_panel.findChild(FormulaLabel).source, "sin(x)")
+        window.cells[1].editor.setPlainText("D[?,x]")
+        QTest.qWait(320)
+        self.assertIsNone(window.preview_panel)
+        window.cells[1].editor.setPlainText("x" * 10000)
+        self.assertFalse(window.preview_timer.isActive())
+        window.cells[1].editor.setPlainText("x^2")
+        window.preview_action.trigger()
+        QTest.qWait(320)
+        self.assertIsNone(window.preview_panel)
 
     def test_ribbon_shared_actions_and_compact_layout(self):
         window = self.window
