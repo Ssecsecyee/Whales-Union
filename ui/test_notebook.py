@@ -1,5 +1,6 @@
 """Offscreen interaction checks using the actual Whales Union native engine."""
 
+import json
 import os
 import subprocess
 import sys
@@ -7,6 +8,8 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+
+import numpy as np
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -20,6 +23,8 @@ from notebook import Cell, CellGroup, load, load_document
 from formula import FormulaLabel, to_mathtext
 from editor import TEMPLATES
 from completion import CompletionController
+from plot import PlotStyle
+from session import HistoryEntry
 
 
 class NotebookTests(unittest.TestCase):
@@ -276,6 +281,7 @@ class NotebookTests(unittest.TestCase):
             self.assertEqual(groups, [CellGroup(0, 1, True)])
             self.assertEqual([cell.text for cell in cells], ["연습", "(x+1)^2", "x+2"])
             self.assertTrue(window.open_path(path))
+            self.wait_for_engine()
             heading, hidden, tail = window.cells
             self.assertTrue(hidden.isHidden())
             self.assertEqual(hidden.cell.output.expression, "1 + 2*x + x^2")
@@ -408,6 +414,7 @@ class NotebookTests(unittest.TestCase):
             self.assertEqual(load(path), expected)
             self.assertTrue(window.open_path(path))
             self.assertEqual([widget.cell for widget in window.cells], expected)
+            self.wait_for_engine()
             window.run_all()
             self.wait_for_engine()
             self.assertEqual([widget.cell for widget in window.cells], expected)
@@ -518,7 +525,7 @@ window.close()
         result = cell.output_box.findChild(FormulaLabel, "result")
         self.assertTrue(result.render_key[1])
         self.assertIsNone(cell.plot_widget)
-        for source in ("Plot[x,{x,1,0}]", "DensityPlot[x,{x,0,1},{y,0,1}]"):
+        for source in ("Plot[x,{x,1,0}]", "DensityPlot[x,{x,0,1}]"):
             cell.editor.setPlainText(source)
             self.assertIsNone(cell.cell.output)
             window.run_selected()
@@ -532,6 +539,169 @@ window.close()
         window.run_selected()
         self.wait_for_engine()
         self.assertEqual(cell.cell.output.expression, "1 + 2*x + x^2")
+
+    def test_session_shift_enter_definitions_history_and_document_isolation(self):
+        window = self.window
+        for source, expected in (
+            ("a=5", "5"), ("a^2", "25"), ("f[x_]:=x^2+3*x+2", "2 + 3*x + x^2"),
+            ("f[5]", "42"), ("%+1", "43"), ("Out[2]", "25"),
+        ):
+            cell = window.cells[-1]
+            cell.editor.setPlainText(source)
+            cell.editor.setFocus()
+            QTest.keyClick(cell.editor, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+            self.wait_for_engine()
+            self.assertEqual(cell.cell.output.expression, expected, cell.cell.output.error)
+            self.assertIs(window.active, window.cells[-1])
+        self.assertEqual(len(window.session.history), 6)
+        failed = window.cells[-1]
+        failed.editor.setPlainText("a=1/0")
+        window.run_selected()
+        self.wait_for_engine()
+        self.assertTrue(failed.cell.output.error)
+        failed.editor.setPlainText("a")
+        window.run_selected()
+        self.wait_for_engine()
+        self.assertEqual(failed.cell.output.expression, "5")
+
+        other = NotebookWindow()
+        try:
+            other.reset_document([Cell(text="a=7"), Cell(text="a^2")])
+            other.run_all()
+            deadline = time.monotonic() + 10
+            while other.worker is not None and time.monotonic() < deadline:
+                QTest.qWait(10)
+            self.assertIsNone(other.worker)
+            self.assertEqual(other.cells[1].cell.output.expression, "49")
+            self.assertIsNot(other.session, window.session)
+            window.run_selected()
+            self.wait_for_engine()
+            self.assertEqual(failed.cell.output.expression, "5")
+        finally:
+            other.dirty = False
+            other.close()
+            other.deleteLater()
+        window.reset_document([Cell(text="a")])
+        window.run_selected()
+        self.wait_for_engine()
+        self.assertEqual(window.cells[0].cell.output.expression, "a")
+        self.assertEqual(window.session.history, (HistoryEntry("math", "a"),))
+
+    def test_session_graphs_save_restore_and_full_replay(self):
+        window = self.window
+        sources = [
+            "a=5", "a^2", "f(x)=x^2+a*x+2", "Out[2]", "a=99",
+            "Plot[f[x],{x,-3,3}]", "Plot3D[f[x]+y,{x,-1,1},{y,-1,1}]",
+            'ParametricPlot[{Cos[t],Sin[t]},{t,0,2*Pi},LineColor->"red",LineWidth->2]',
+            "ParametricPlot3D[{Cos[t],Sin[t],t},{t,0,6*Pi}]",
+            'DensityPlot[Sin[u]^2*Sin[v]^2,{u,0,Pi},{v,0,Pi},ColorMap->"plasma",ColorBar->True]',
+            'ContourPlot[f[u]+v,{u,0,1},{v,0,1},Levels->8,LineStyle->"dashed"]',
+        ]
+        window.reset_document([Cell(text=source) for source in sources])
+        window.add_group(window.cells[5], window.cells[-1], True)
+        window.sync_groups()
+        window.run([index for index in range(len(sources)) if index != 4])
+        self.wait_for_engine()
+        self.assertIsNone(window.cells[4].cell.output)
+        self.assertEqual(window.cells[3].cell.output.expression, "25")
+        kinds = ["plot2d", "plot3d", "parametric2d", "parametric3d", "density", "contour"]
+        graphs = [widget.rendered_output for widget in window.cells[5:]]
+        self.assertEqual([data.plot_kind for data in graphs], kinds)
+        self.assertTrue(all(widget.cell.plot_ready and widget.plot_widget is not None for widget in window.cells[5:]))
+        self.assertTrue(window.cells[-1].isHidden())
+        np.testing.assert_allclose(graphs[0].y, graphs[0].x**2 + 5*graphs[0].x + 2)
+        np.testing.assert_allclose(graphs[3].x, np.cos(graphs[3].z))
+        self.assertEqual(graphs[2].style, PlotStyle(line_color="red", line_width=2))
+        self.assertEqual(window.cells[8].plot_widget.axes.name, "3d")
+        self.assertEqual(window.cells[9].plot_widget.axes.get_xlabel(), "u")
+        self.assertEqual(window.cells[9].plot_widget.axes.get_ylabel(), "v")
+        self.assertIsNotNone(window.cells[9].plot_widget.colorbar)
+        self.assertEqual(graphs[5].style.levels, 8)
+        self.assertEqual(len(window.session.history), len(sources)-1)
+        self.assertTrue(all(entry == HistoryEntry("plot") for entry in window.session.history[-6:]))
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "session-graphs.wun"
+            expected = [widget.cell for widget in window.cells]
+            self.assertTrue(window.write_path(path))
+            self.assertTrue(window.open_path(path))
+            self.wait_for_engine()
+            self.assertEqual([widget.cell for widget in window.cells], expected)
+            self.assertIsNone(window.cells[4].cell.output)
+            self.assertFalse(window.dirty)
+            self.assertTrue(window.cells[-1].isHidden())
+            for widget, data in zip(window.cells[5:], graphs):
+                restored = widget.rendered_output
+                self.assertEqual(restored.plot_kind, data.plot_kind)
+                self.assertEqual(restored.style, data.style)
+                np.testing.assert_array_equal(restored.x, data.x)
+                np.testing.assert_array_equal(restored.y, data.y)
+                if data.z is not None:
+                    np.testing.assert_array_equal(restored.z, data.z)
+            self.assertEqual(len(window.session.history), len(sources)-1)
+            window.run_all()
+            self.wait_for_engine()
+            self.assertEqual(window.cells[4].cell.output.expression, "99")
+            line = window.cells[5].rendered_output
+            np.testing.assert_allclose(line.y, line.x**2 + 99*line.x + 2)
+            history = window.session.history
+            window.run_all()
+            self.wait_for_engine()
+            self.assertEqual(window.session.history, history)
+            np.testing.assert_array_equal(window.cells[5].rendered_output.y, line.y)
+
+    def test_restore_skips_edited_inputs_and_preserves_saved_results(self):
+        window = self.window
+        window.reset_document([Cell(text="a=5"), Cell(text="a^2"), Cell(text="Plot[a*x,{x,0,1}]")])
+        window.run_all()
+        self.wait_for_engine()
+        window.cells[0].editor.setPlainText("a=9")
+        self.assertIsNone(window.cells[0].cell.output)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "edited.wun"
+            self.assertTrue(window.write_path(path))
+            expected = load(path)
+            self.assertTrue(window.open_path(path))
+            self.wait_for_engine()
+            self.assertEqual([widget.cell for widget in window.cells], expected)
+            self.assertEqual(window.cells[1].cell.output.expression, "25")
+            self.assertIn("저장 결과", window.cells[1].state.text())
+            self.assertTrue(window.cells[2].cell.plot_ready)
+            self.assertIsNone(window.cells[2].plot_widget)
+            self.assertEqual(window.cells[2].state.text(), "그래프 복원 오류")
+            self.assertFalse(window.dirty)
+            self.assertEqual(len(window.session.history), 2)
+            window.run_all()
+            self.wait_for_engine()
+            self.assertEqual(window.cells[1].cell.output.expression, "81")
+            graph = window.cells[2].rendered_output
+            np.testing.assert_allclose(graph.y, 9*graph.x)
+
+    def test_v1_document_reconstructs_only_saved_scalar_results(self):
+        window = self.window
+        window.reset_document([Cell(text="(x+1)^2"), Cell(text="Out[1]")])
+        window.run([0])
+        self.wait_for_engine()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-v1.wun"
+            self.assertTrue(window.write_path(path))
+            document = json.loads(path.read_text(encoding="utf-8"))
+            document["version"] = 1
+            for cell in document["cells"]:
+                for name in ("plot_ready", "y_lower", "y_upper"):
+                    cell.pop(name)
+            path.write_text(json.dumps(document), encoding="utf-8")
+            self.assertTrue(window.open_path(path))
+            self.wait_for_engine()
+            self.assertEqual(window.cells[0].cell.output.expression, "1 + 2*x + x^2")
+            self.assertIsNone(window.cells[1].cell.output)
+            self.assertEqual(window.session.history, (HistoryEntry("math", "1 + 2*x + x^2"),))
+            window.select_cell(window.cells[1])
+            window.run_selected()
+            self.wait_for_engine()
+            self.assertEqual(window.cells[1].cell.output.expression, "1 + 2*x + x^2")
+            self.assertTrue(window.write_path(path))
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["version"], 2)
 
     def test_render_and_invalid_document(self):
         self.assertEqual(math_html("x^12 < 2"), "x<sup>12</sup> &lt; 2")

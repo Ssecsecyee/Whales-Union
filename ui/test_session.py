@@ -320,6 +320,23 @@ class SessionTests(unittest.TestCase):
         self.assertEqual([self.session.evaluate(cell) for cell in inputs], first)
         self.assertEqual(encode(inputs), before)
 
+    def test_native_engine_is_loaded_lazily_and_reused(self):
+        loads = []
+
+        def create_engine():
+            loads.append(True)
+            return self.engine
+
+        session = NotebookSession(engine_factory=create_engine)
+        self.assertIsNone(session.evaluate(Cell(kind="text", text="note")))
+        plot = session.evaluate(Cell(text="ParametricPlot[{t,t^2},{t,0,1}]"))
+        np.testing.assert_allclose(plot.y, plot.x**2)
+        self.assertEqual(loads, [])
+        self.assertEqual(session.evaluate(Cell(text="a=5")).expression, "5")
+        session.reset()
+        self.assertEqual(session.evaluate(Cell(text="a")).expression, "a")
+        self.assertEqual(loads, [True])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -23,7 +23,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace
 
-from whales_union import Operation
+from whales_union import Engine, Operation
 
 from advanced_commands import ADVANCED_GRAPH_COMMANDS, parse_advanced_command
 from commands import (
@@ -92,9 +92,17 @@ def _group_end(tokens: list[str], start: int) -> int:
 class NotebookSession:
     """Own variable/function definitions and execution history for one notebook."""
 
-    def __init__(self, engine):
-        self._engine = engine
+    def __init__(self, engine=None, *, engine_factory=Engine):
+        self._engine_instance = engine
+        self._engine_factory = engine_factory
         self.reset()
+
+    @property
+    def _engine(self):
+        """Load the native engine only for an actual symbolic evaluation."""
+        if self._engine_instance is None:
+            self._engine_instance = self._engine_factory()
+        return self._engine_instance
 
     def reset(self) -> None:
         self._variables: dict[str, str] = {}

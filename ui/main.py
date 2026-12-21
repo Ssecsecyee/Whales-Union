@@ -7,6 +7,7 @@ import sys
 from collections.abc import Sequence
 from copy import deepcopy
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -24,6 +25,7 @@ from notebook import Cell, CellGroup, Output, OPERATIONS, PLOT_KINDS, VARIABLE_O
 from commands import command_name, parse_command, plot_axis_names
 from editor import ExpressionEditor, TEMPLATES
 from formula import FormulaLabel, FormulaRenderer, math_html, to_mathtext
+from session import NotebookSession
 
 if TYPE_CHECKING:
     from plot import PlotData
@@ -94,30 +96,20 @@ class EngineThread(QThread):
     evaluated = Signal(int, object)
     started_cell = Signal(int)
 
-    def __init__(self, requests: list[tuple[int, Cell]], library: str | None, parent: QWidget):
+    def __init__(self, requests: list[tuple[int, Cell]], session: NotebookSession, parent: QWidget,
+                 *, reset_session=False, restoring=False):
         super().__init__(parent)
         self.requests = requests
-        self.library = library
+        self.session = session
+        self.reset_session = reset_session
+        self.restoring = restoring
 
     def run(self):
-        engine = None
+        if self.reset_session:
+            self.session.reset()
         for index, cell in self.requests:
             self.started_cell.emit(index)
-            try:
-                request = cell.execution_request()
-                if request.kind in PLOT_KINDS:
-                    from plot import sample_plot
-
-                    output = sample_plot(request)
-                else:
-                    if engine is None:
-                        engine = Engine(self.library)
-                    output = request.evaluate(engine)
-            except ValueError as exc:
-                output = Output("INVALID_REQUEST", error=str(exc))
-            except Exception as exc:
-                output = Output("INTERNAL_ERROR", error=str(exc))
-            self.evaluated.emit(index, output)
+            self.evaluated.emit(index, self.session.evaluate(cell))
 
 
 class CellWidget(QFrame):
@@ -298,8 +290,11 @@ class CellWidget(QFrame):
                     Operation[self.cell.operation] >= Operation.NORMALIZE_CALCULUS)
         return FormulaLabel(expression, self.renderer, calculus=calculus, name=name, points=points)
 
-    def render_output(self, *, expand_steps=False, plot: PlotData | None = None):
+    def render_output(self, *, expand_steps=False, plot: PlotData | None = None,
+                      restoration_error: Output | None = None):
         output = self.cell.output if plot is None else plot
+        if restoration_error is not None:
+            output = restoration_error
         is_error = isinstance(output, Output) and (
             output.error or output.status in ("INVALID_REQUEST", "ENGINE_ERROR", "INTERNAL_ERROR")
         )
@@ -332,7 +327,7 @@ class CellWidget(QFrame):
             from plot_widget import PlotWidget
 
             self.plot_widget = PlotWidget(plot)
-            if self.cell.kind == "math":
+            if self.cell.kind == "math" and command_name(self.cell.text) in ("Plot", "Plot3D"):
                 x_name, y_name = plot_axis_names(self.cell.text)
                 self.plot_widget.axes.set_xlabel(x_name)
                 self.plot_widget.axes.set_ylabel(y_name)
@@ -933,14 +928,20 @@ class NotebookWindow(QMainWindow):
             self.advance_after_run = widget, QApplication.focusWidget()
 
     def run_all(self):
-        self.run([index for index, widget in enumerate(self.cells) if widget.cell.kind != "text"])
+        self.run([index for index, widget in enumerate(self.cells) if widget.cell.kind != "text"],
+                 reset_session=True)
 
-    def run(self, indices: list[int], *, mark_dirty=True):
-        if self.worker is not None or not indices:
+    def run(self, indices: list[int], *, mark_dirty=True, reset_session=False, restoring=False):
+        if self.worker is not None:
+            return
+        if not indices:
+            if reset_session:
+                self.session.reset()
             return
         self.clear_preview()
         requests = [(index, deepcopy(self.cells[index].cell)) for index in indices]
-        self.worker = EngineThread(requests, self.library, self)
+        self.worker = EngineThread(requests, self.session, self, reset_session=reset_session,
+                                   restoring=restoring)
         self.engine_finished = False
         self.worker.started_cell.connect(self.cell_started)
         self.worker.evaluated.connect(self.cell_finished)
@@ -982,6 +983,9 @@ class NotebookWindow(QMainWindow):
             expand_steps = len(self.worker.requests) == 1
             for index, output in batch:
                 widget = self.cells[index]
+                if self.worker.restoring:
+                    self.restore_result(widget, output)
+                    continue
                 if isinstance(output, Output):
                     widget.cell.output = output
                     widget.cell.plot_ready = False
@@ -999,6 +1003,24 @@ class NotebookWindow(QMainWindow):
             self.result_timer.start(0)
         elif self.engine_finished:
             self.finish_execution()
+
+    def restore_result(self, widget: CellWidget, output: Output | PlotData):
+        """Reconstruct transient session state while preserving the saved cell."""
+        if not widget.cell.plot_ready:
+            widget.render_output()
+            if output != widget.cell.output:
+                widget.state.setText("세션 재평가 결과 다름 · 저장 결과")
+            return
+        if isinstance(output, Output):
+            error = output if output.error else Output("INVALID_REQUEST", error="그래프를 복원할 수 없습니다.")
+        else:
+            try:
+                widget.render_output(plot=output)
+                return
+            except Exception as exc:
+                error = Output("INTERNAL_ERROR", error=str(exc))
+        widget.render_output(restoration_error=error)
+        widget.state.setText("그래프 복원 오류")
 
     def finish_execution(self):
         self.worker.deleteLater()
@@ -1032,6 +1054,9 @@ class NotebookWindow(QMainWindow):
         self.document_info.setText(f"셀 {len(self.cells)}개  ·  {'저장되지 않은 변경 사항' if self.dirty else '수학 노트북'}")
 
     def reset_document(self, cells: list[Cell], path: Path | None = None, groups: Sequence[CellGroup] = ()):
+        if self.worker is not None:
+            return
+        self.session = NotebookSession(engine_factory=partial(Engine, self.library))
         self.clear_preview()
         self.active = None
         self.range_anchor = None
@@ -1086,7 +1111,8 @@ class NotebookWindow(QMainWindow):
             QMessageBox.critical(self, "열기 실패", str(exc))
             return False
         self.reset_document(cells, path, groups)
-        self.run([index for index, cell in enumerate(cells) if cell.plot_ready], mark_dirty=False)
+        self.run([index for index, cell in enumerate(cells) if cell.has_saved_result],
+                 mark_dirty=False, restoring=True)
         return True
 
     def save_document(self) -> bool:
