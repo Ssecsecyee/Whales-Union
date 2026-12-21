@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bindings" / "pytho
 from whales_union import Engine, Operation
 
 from notebook import Cell, encode
+from plot import PlotStyle
 from session import HistoryEntry, NotebookSession
 
 
@@ -108,6 +109,113 @@ class SessionTests(unittest.TestCase):
         self.result("f(x)=a*x", "(2/3)*x")
         graph = self.evaluate("f(x)+1e-3", kind="plot2d", lower="-a", upper="a")
         np.testing.assert_allclose(graph.y, (2/3)*graph.x + 1e-3)
+
+    def test_parametric_plot_local_axis_and_literal_options(self):
+        self.result("t=3", "3")
+        self.result("blue=99", "99")
+        self.result("True=0", "0")
+        self.result("LineWidth=8", "8")
+        self.result("f(q)=2q", "2*q")
+        self.result("g(q)=q^2", "q^2")
+        source = Cell(text=(
+            'ParametricPlot[{f[t+1],g[t]},{t,0,t},LineColor->"blue",'
+            'LineWidth->2.25,Axes->True,Grid->False]'
+        ))
+        before = encode([source])
+        graph = self.session.evaluate(source)
+        self.assertEqual(graph.plot_kind, "parametric2d")
+        self.assertEqual(graph.style, PlotStyle(line_width=2.25, grid=False))
+        parameter = np.linspace(0, 3, 1201)
+        np.testing.assert_allclose(graph.x, 2*(parameter + 1))
+        np.testing.assert_allclose(graph.y, parameter**2)
+        self.assertEqual(encode([source]), before)
+        self.assertEqual(self.session.history[-1], HistoryEntry("plot"))
+        # The same native function syntax also works in the scalar plot.
+        scalar_plot = self.evaluate("Plot[f[t],{t,0,t}]")
+        np.testing.assert_allclose(scalar_plot.y, 2*scalar_plot.x)
+
+    def test_parametric_plot_3d_nested_arguments_and_history_bounds(self):
+        self.result("a=4", "4")
+        self.result("f(x,y)=x+y", "x + y")
+        self.result("g(t)=t^2", "t^2")
+        graph = self.evaluate(
+            'ParametricPlot3D[{f[t,1e-3],g[f[t,2]],Cos[t]},{t,-a/2,Out[1]},'
+            'LineColor->"red",LineStyle->"dotted",LineWidth->.75]'
+        )
+        self.assertEqual(graph.plot_kind, "parametric3d")
+        self.assertEqual(graph.style, PlotStyle(line_color="red", line_style="dotted", line_width=.75))
+        parameter = np.linspace(-2, 4, 1201)
+        np.testing.assert_allclose(graph.x, parameter + 1e-3)
+        np.testing.assert_allclose(graph.y, (parameter + 2)**2)
+        np.testing.assert_allclose(graph.z, np.cos(parameter))
+        self.assertEqual(self.session.history[-1], HistoryEntry("plot"))
+        self.result("%", "4")
+        self.assertNotEqual(self.evaluate("Out[4]").status, "OK")
+
+    def test_density_and_contour_axes_bounds_functions_and_options(self):
+        self.result("u=2", "2")
+        self.result("v=3", "3")
+        self.result("a=5", "5")
+        self.result("f(x,y)=a*x+y^2", "5*x + y^2")
+        for command, kind, options, style in (
+            ("DensityPlot", "density", 'ColorMap->"plasma",ColorBar->True,Axes->False',
+             PlotStyle(colormap="plasma", colorbar=True, axes=False)),
+            ("ContourPlot", "contour", 'ColorMap->"magma",Levels->16,LineStyle->"dashed",LineWidth->2.5',
+             PlotStyle(colormap="magma", levels=16, line_style="dashed", line_width=2.5)),
+        ):
+            with self.subTest(command=command):
+                graph = self.evaluate(f"{command}[f[u,v],{{v,-v,v}},{{u,0,u}},{options}]")
+                self.assertEqual(graph.plot_kind, kind)
+                self.assertEqual(graph.axis_names, ("v", "u", "z"))
+                self.assertEqual(graph.style, style)
+                self.assertEqual(graph.z.shape, (65, 65))
+                self.assertEqual((graph.x.min(), graph.x.max()), (-3, 3))
+                self.assertEqual((graph.y.min(), graph.y.max()), (0, 2))
+                np.testing.assert_allclose(graph.z, 5*graph.y + graph.x**2)
+                self.assertEqual(self.session.history[-1], HistoryEntry("plot"))
+
+    def test_advanced_graph_failures_are_logged_and_recoverable(self):
+        self.result("a=2", "2")
+        self.result("f(x)=x^2", "x^2")
+        invalid = (
+            "ParametricPlot[f[t],{t,0,a}]", "ParametricPlot[{f[t]},{t,0,a}]",
+            "ParametricPlot3D[{t,t},{t,0,a}]", "ParametricPlot[{f[t],t},{t,0,1/0}]",
+            "ParametricPlot[{f[t],t},{t,0,t}]", "ParametricPlot[{t,f[t,a]},{t,0,a}]",
+            "DensityPlot[f[x],{x,0,a},{x,0,a}]", "DensityPlot[f[x],{x,0,a}]",
+            "ContourPlot[x+y,{x,0,a},{y,0,a},Levels->a]",
+            'ParametricPlot[{t,t},{t,0,a},LineColor->"unknown"]',
+            "ContourPlot[x+y,{x,0,a},{y,0,a},Axes->True,Axes->False]",
+            "DensityPlot[Sqrt[-1],{x,0,a},{y,0,a}]",
+            "ParametricPlot[{t,__import__('os')},{t,0,a}]", "ListPlot[{a,1}]",
+            "ParametricPlot=2", "ContourPlot(x)=x",
+        )
+        for source in invalid:
+            with self.subTest(source=source):
+                output = self.evaluate(source)
+                self.assertEqual(output.status, "INVALID_REQUEST", output.error)
+                self.assertEqual(self.session.history[-1], HistoryEntry("error"))
+        self.result("a", "2")
+        graph = self.evaluate("ParametricPlot[{t,f[t]},{t,0,a}]")
+        np.testing.assert_allclose(graph.y, graph.x**2)
+
+    def test_advanced_graph_ordered_replay_preserves_source_and_samples(self):
+        inputs = [Cell(text=text) for text in (
+            "a=2", "f(t)=a*t", "ParametricPlot[{t,f[t]},{t,0,a}]",
+            "a=3", "ContourPlot[f[x]+y,{x,0,a},{y,0,Out[1]},Levels->8]",
+        )]
+        before = encode(inputs)
+        first = [self.session.evaluate(cell) for cell in inputs]
+        history = self.session.history
+        self.session.reset()
+        replay = [self.session.evaluate(cell) for cell in inputs]
+        self.assertEqual(self.session.history, history)
+        self.assertEqual(encode(inputs), before)
+        for index in (2, 4):
+            self.assertEqual(replay[index].plot_kind, first[index].plot_kind)
+            self.assertEqual(replay[index].style, first[index].style)
+            np.testing.assert_array_equal(replay[index].x, first[index].x)
+            np.testing.assert_array_equal(replay[index].y, first[index].y)
+        np.testing.assert_array_equal(replay[4].z, first[4].z)
 
     def test_history_indices_text_plot_error_and_snapshot(self):
         self.result("a=5", "5")
