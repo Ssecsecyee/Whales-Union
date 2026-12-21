@@ -25,6 +25,9 @@ class CommandTests(unittest.TestCase):
     def test_calculation_request_fields(self):
         cases = (
             ("Expand[(x+1)^2]", Operation.EXPAND, "(x+1)^2", "x", "0", "1"),
+            ("Factor[x^2-1]", Operation.FACTOR, "x^2-1", "x", "0", "1"),
+            ("Factor[t^2-1,t]", Operation.FACTOR, "t^2-1", "t", "0", "1"),
+            ("Solve[t^2=1,t]", Operation.SOLVE, "t^2=1", "t", "0", "1"),
             (" D [ Exp[Sin (t)], t ] ", Operation.DIFFERENTIATE, "exp(sin(t))", "t", "0", "1"),
             ("Integrate[x, x]", Operation.INTEGRATE, "x", "x", "0", "1"),
             ("D[t_1^2,t_1]", Operation.DIFFERENTIATE, "t_1^2", "t_1", "0", "1"),
@@ -79,6 +82,7 @@ class CommandTests(unittest.TestCase):
             "Plot[x,{t,-1,1}]", "Plot[e,{e,0,1}]", "Plot3D[x,{x,0,1}]",
             "Plot3D[x,{x,0,1},{x,0,1}]", "Plot[x,{x,0,1},{y,0,1}]",
             "F[x_,y_]", "DensityPlot[x,{x,0,1},{y,0,1}]",
+            "Factor[x,x,1]", "Factor[x,Pi]", "Solve[x]", "Solve[x=1,Sin]",
         )
         for source in cases:
             with self.subTest(source=source), self.assertRaises(ValueError):
@@ -99,6 +103,19 @@ class CommandTests(unittest.TestCase):
                 output = parse_command(source).evaluate(engine)
                 self.assertEqual(output.status, "OK", output.error)
                 self.assertEqual(output.expression, expected)
+
+        for source, expected in (("Factor[x^2-1]", "-1 + x^2"),
+                                 ("Factor[t^2-1,t]", "-1 + t^2")):
+            factor = parse_command(source).evaluate(engine)
+            self.assertEqual(factor.status, "OK", factor.error)
+            expanded = engine.execute(Operation.EXPAND, factor.expression)
+            self.assertEqual(expanded.expression, expected)
+        solve = parse_command("Solve[t^2=1,t]").evaluate(engine)
+        self.assertEqual(solve.status, "OK", solve.error)
+        self.assertEqual(solve.roots, ["-1", "1"])
+        invalid = parse_command("Solve[x^2==1,x]").evaluate(engine)
+        self.assertNotEqual(invalid.status, "OK")
+        self.assertTrue(invalid.error)
 
 
 if __name__ == "__main__":

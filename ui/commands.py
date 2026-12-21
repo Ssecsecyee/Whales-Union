@@ -15,14 +15,17 @@ _TOKEN = re.compile(
     r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
     r"|(?P<name>[A-Za-z_][A-Za-z_0-9]*)(?P<opening>\s*[\[(])?"
 )
-_FUNCTIONS = {
+FUNCTION_ALIASES = {
     "sin": "sin", "cos": "cos", "tan": "tan", "sqrt": "sqrt",
     "exp": "exp", "log": "log", "ln": "log", "abs": "abs",
     "arcsin": "asin", "arccos": "acos", "arctan": "atan",
     "asin": "asin", "acos": "acos", "atan": "atan",
 }
 _CLOSING = {"[": "]", "(": ")", "{": "}"}
-_ARG_COUNTS = {"Expand": 1, "D": 2, "Integrate": 2, "Plot": 2, "Plot3D": 3}
+COMMAND_ARITIES = {
+    "Expand": (1,), "Factor": (1, 2), "Solve": (2,), "D": (2,),
+    "Integrate": (2,), "Plot": (2,), "Plot3D": (3,),
+}
 
 
 def _arguments(group: str) -> list[str]:
@@ -50,7 +53,7 @@ def _arguments(group: str) -> list[str]:
 
 
 def _variable(value: str) -> str:
-    if (not _IDENTIFIER.fullmatch(value) or value.lower() in _FUNCTIONS
+    if (not _IDENTIFIER.fullmatch(value) or value.lower() in FUNCTION_ALIASES
             or value in ("pi", "Pi", "E")):
         raise ValueError("변수에는 예약어가 아닌 영문 식별자를 입력하세요.")
     return value
@@ -71,8 +74,8 @@ def _expression(source: str, axes: dict[str, str] | None = None) -> str:
         name, opening = token.group("name", "opening")
         if name is None:
             return token[0]
-        if opening and name.lower() in _FUNCTIONS:
-            return _FUNCTIONS[name.lower()] + "("
+        if opening and name.lower() in FUNCTION_ALIASES:
+            return FUNCTION_ALIASES[name.lower()] + "("
         if opening and opening.endswith("["):
             raise ValueError(f"지원하지 않는 함수입니다 ({name}).")
         if axes is not None and opening is None:
@@ -155,17 +158,24 @@ def parse_command(source: str) -> Cell | None:
     if match is None:
         return None
     command = match[1]
-    if command not in _ARG_COUNTS:
+    if command not in COMMAND_ARITIES:
         raise ValueError(f"지원하지 않는 명령입니다 ({command}).")
     fields = _arguments(source[match.end():].rstrip())
-    if len(fields) != _ARG_COUNTS[command]:
-        raise ValueError(f"{command} 명령에는 인수 {_ARG_COUNTS[command]}개가 필요합니다.")
+    arities = COMMAND_ARITIES[command]
+    if len(fields) not in arities:
+        expected = " 또는 ".join(f"{count}개" for count in arities)
+        raise ValueError(f"{command} 명령에는 인수 {expected}가 필요합니다.")
     if command in ("Plot", "Plot3D"):
         return _plot_cell(command, fields)
 
     text = _expression(fields[0])
     if command == "Expand":
         return Cell(text=text, operation=Operation.EXPAND.name)
+    if command == "Factor":
+        variable = _variable(fields[1]) if len(fields) == 2 else "x"
+        return Cell(text=text, operation=Operation.FACTOR.name, variable=variable)
+    if command == "Solve":
+        return Cell(text=text, operation=Operation.SOLVE.name, variable=_variable(fields[1]))
     if command == "D":
         return Cell(text=text, operation=Operation.DIFFERENTIATE.name, variable=_variable(fields[1]))
     if fields[1].startswith("{"):
