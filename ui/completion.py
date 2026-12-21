@@ -11,7 +11,9 @@ from PySide6.QtGui import QColor, QFont, QPalette, QStandardItem, QStandardItemM
 from PySide6.QtGui import QSyntaxHighlighter, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import QApplication, QCompleter, QPlainTextEdit
 
+from advanced_commands import ADVANCED_GRAPH_COMMANDS, _OPTIONS_BY_KIND, _STYLE_OPTIONS
 from commands import COMMAND_ARITIES, FUNCTION_ALIASES, command_name
+from plot import COLOR_MAPS, LINE_COLORS, LINE_STYLES, PlotStyle
 
 
 @dataclass(frozen=True)
@@ -20,6 +22,7 @@ class CompletionEntry:
     signature: str
     help: str
     opening: str
+    details: str = ""
 
 
 COMMAND_HELP = {
@@ -31,13 +34,43 @@ COMMAND_HELP = {
     "Plot": ("Plot[expr,{x,a,b}]", "2D 함수 그래프"),
     "Plot3D": ("Plot3D[expr,{x,a,b},{y,c,d}]", "3D 함수 그래프"),
 }
+_GRAPH_HELP = {
+    "parametric2d": "2D 매개변수 곡선", "parametric3d": "3D 매개변수 곡선",
+    "density": "밀도 그래프", "contour": "등고선 그래프",
+}
+for name, (kind, expression_count, range_count) in ADVANCED_GRAPH_COMMANDS.items():
+    coordinates = ",".join(("fx", "fy", "fz")[:expression_count])
+    expressions = "expr" if expression_count == 1 else f"{{{coordinates}}}"
+    ranges = "{t,a,b}" if range_count == 1 else "{x,a,b},{y,c,d}"
+    COMMAND_HELP[name] = (f"{name}[{expressions},{ranges}]", f"{_GRAPH_HELP[kind]} (선택 옵션 도움말)")
+
+
+def _style_help(command: str) -> str:
+    kind = ADVANCED_GRAPH_COMMANDS[command][0]
+    defaults = PlotStyle()
+    choices = {"colormap": COLOR_MAPS, "line_color": LINE_COLORS, "line_style": LINE_STYLES}
+    examples = []
+    for name, (attribute, value_type) in _STYLE_OPTIONS.items():
+        if name in _OPTIONS_BY_KIND[kind]:
+            value = getattr(defaults, attribute)
+            formatted = f'"{value}"' if value_type == "string" else str(value)
+            example = f"{name}->{formatted}"
+            if attribute in choices:
+                example += f" ({', '.join(choices[attribute])})"
+            elif value_type == "boolean":
+                example += " (True, False)"
+            examples.append(example)
+    return "범위 뒤에 쉼표로 선택 옵션 추가:\n" + "\n".join(examples)
+
+
+_ADVANCED_STYLE_HELP = {name: _style_help(name) for name in ADVANCED_GRAPH_COMMANDS}
 _FUNCTION_HELP = {
     "sin": "사인", "cos": "코사인", "tan": "탄젠트",
     "sqrt": "제곱근", "exp": "자연지수", "log": "자연로그", "abs": "절댓값",
     "asin": "아크사인", "acos": "아크코사인", "atan": "아크탄젠트",
 }
 _FUNCTION_NAMES = {"arcsin": "ArcSin", "arccos": "ArcCos", "arctan": "ArcTan"}
-_FUNCTION_COMMANDS = {"D", "Integrate", "Plot", "Plot3D"}
+_FUNCTION_COMMANDS = {"D", "Integrate", "Plot", "Plot3D"} | set(ADVANCED_GRAPH_COMMANDS)
 _PREFIX = re.compile(r"(?<!\w)[A-Za-z][A-Za-z0-9_]*$")
 _SUFFIX = re.compile(r"[A-Za-z0-9_]*")
 _ENTRY_ROLE = Qt.ItemDataRole.UserRole
@@ -64,7 +97,8 @@ def completion_entries(before: str, *, commands: bool = True) -> list[Completion
 
     entries = _functions(False)
     if commands and not before.strip():
-        entries.extend(CompletionEntry(name, *COMMAND_HELP[name], "[") for name in COMMAND_ARITIES)
+        entries.extend(CompletionEntry(name, *COMMAND_HELP[name], "[", _ADVANCED_STYLE_HELP.get(name, ""))
+                       for name in (*COMMAND_ARITIES, *ADVANCED_GRAPH_COMMANDS))
     return entries
 
 
@@ -74,7 +108,7 @@ class SyntaxHighlighter(QSyntaxHighlighter):
     def __init__(self, editor: QPlainTextEdit, *, commands: bool):
         super().__init__(editor.document())
         self.editor = editor
-        command_pattern = "|".join(map(re.escape, COMMAND_ARITIES))
+        command_pattern = "|".join(map(re.escape, (*COMMAND_ARITIES, *ADVANCED_GRAPH_COMMANDS)))
         functions = "|".join(map(re.escape, FUNCTION_ALIASES))
         self.patterns = [
             (r"[+*/^=,\-]", "operator"),
@@ -85,6 +119,8 @@ class SyntaxHighlighter(QSyntaxHighlighter):
         ]
         if commands:
             self.patterns.append((rf"\b(?:{command_pattern})\b(?=\s*\[)", "command"))
+            options = "|".join(map(re.escape, _STYLE_OPTIONS))
+            self.patterns.append((rf"\b(?:{options})\b(?=\s*->)", "constant"))
         self.refresh_palette()
 
     def refresh_palette(self):
@@ -180,7 +216,10 @@ class CompletionController(QObject):
             item = QStandardItem(f"{entry.signature}  ·  {entry.help}")
             item.setData(entry.name, _ENTRY_ROLE)
             item.setData(entry.opening, _ENTRY_ROLE + 1)
-            item.setToolTip(f"{entry.signature}\n{entry.help}")
+            tooltip = f"{entry.signature}\n{entry.help}"
+            if entry.details:
+                tooltip += "\n" + entry.details
+            item.setToolTip(tooltip)
             self.model.appendRow(item)
         if not candidates:
             self.dismiss()
