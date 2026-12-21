@@ -8,6 +8,7 @@ RUN apt-get update \
         git \
         libboost1.83-dev \
         ninja-build \
+        python3 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /workspace
