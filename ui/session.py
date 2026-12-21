@@ -1,0 +1,358 @@
+"""Sequential, document-local evaluation over the existing notebook backends.
+
+Definitions: a=expression, f(x,y)=expression, or f[x_,y_]:=expression.
+Call user functions with either parentheses or square brackets. Variables
+capture their values immediately; functions resolve globals and history
+references at call time. Formal parameters and command variables shadow
+global definitions. A name can be redefined within its original kind.
+The SOLVE operation retains equation syntax rather than defining names.
+Only explicit scalar results without domain conditions or roots can be
+referenced. Their expressions are snapshots, as are variable values.
+Out[n] indexes all non-text evaluation attempts (including failures, plots
+and function definitions); % refers to the latest referenceable result.
+The default stepwise-expansion operation can use the exact calculus
+normalizer on session references that require elementary functions.
+Reset before replaying a document. Call evaluate serially for a session.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, replace
+
+from whales_union import Operation
+
+from commands import (
+    _ARG_COUNTS, _FUNCTIONS, _arguments, _range, _variable, command_name,
+    parse_command,
+)
+from notebook import Cell, Output, PLOT_KINDS, VARIABLE_OPERATIONS
+from plot import PlotData, sample_plot
+
+
+_IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
+_ASSIGNMENT = re.compile(
+    r"\s*([A-Za-z][A-Za-z0-9_]*)\s*(?:\(([^()]*)\)\s*="
+    r"|\[([^\[\]]*)\]\s*:=|=)(?!=)\s*(.*)", re.DOTALL
+)
+_MATH_TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9_]*|[0-9]+|[^\s]")
+_PLOT_TOKEN = re.compile(
+    r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
+    r"|[A-Za-z][A-Za-z0-9_]*|[^\s]"
+)
+_RESERVED = set(_ARG_COUNTS) | {"Out", "pi", "Pi", "E", "e"}
+_MAX_EXPRESSION = 8192
+_MAX_DEPTH = 32
+
+
+@dataclass(frozen=True)
+class _Function:
+    parameters: tuple[str, ...]
+    body: str
+
+
+@dataclass(frozen=True)
+class HistoryEntry:
+    """A numbered attempt with an optional reusable scalar expression."""
+
+    kind: str
+    expression: str | None = None
+
+
+def _name(value: str) -> str:
+    if (not _IDENTIFIER.fullmatch(value) or value in _RESERVED
+            or value.lower() in _FUNCTIONS):
+        raise ValueError(f"예약어 또는 잘못된 식별자입니다 ({value}).")
+    return value
+
+
+def _is_name(token: str) -> bool:
+    return _IDENTIFIER.fullmatch(token) is not None
+
+
+def _group_end(tokens: list[str], start: int) -> int:
+    closing = {"(": ")", "[": "]", "{": "}"}
+    stack = []
+    for index in range(start, len(tokens)):
+        token = tokens[index]
+        if token in closing:
+            stack.append(closing[token])
+        elif token in closing.values():
+            if not stack or stack.pop() != token:
+                break
+            if not stack:
+                return index
+    raise ValueError("수식의 괄호 짝을 확인하세요.")
+
+
+class NotebookSession:
+    """Own variable/function definitions and execution history for one notebook."""
+
+    def __init__(self, engine):
+        self._engine = engine
+        self.reset()
+
+    def reset(self) -> None:
+        self._variables: dict[str, str] = {}
+        self._functions: dict[str, _Function] = {}
+        self._history: list[HistoryEntry] = []
+
+    @property
+    def history(self) -> tuple[HistoryEntry, ...]:
+        return tuple(self._history)
+
+    def _previous(self, index: int | None = None) -> str:
+        if index is None:
+            for entry in reversed(self._history):
+                if entry.expression is not None:
+                    return entry.expression
+        elif 1 <= index <= len(self._history):
+            value = self._history[index - 1].expression
+            if value is not None:
+                return value
+        raise ValueError("참조할 수 있는 이전 수식 결과가 없습니다.")
+
+    def _expand(
+        self, source: str, scope: dict[str, str] | None = None,
+        active: tuple[str, ...] = (), *, numeric: bool = False, depth: int = 0,
+    ) -> str:
+        """Substitute complete tokens and calls, retaining grouping and precedence."""
+        if len(source) > _MAX_EXPRESSION or depth >= _MAX_DEPTH:
+            raise ValueError("수식 또는 함수 호출이 너무 복잡합니다.")
+        scope = {} if scope is None else scope
+        tokens = (_PLOT_TOKEN if numeric else _MATH_TOKEN).findall(source)
+        pieces: list[str] = []
+        size = 0
+        index = 0
+        previous = ""
+        while index < len(tokens):
+            token = tokens[index]
+            next_token = tokens[index + 1] if index + 1 < len(tokens) else ""
+            opening = next_token in ("(", "[")
+            function = token in self._functions and token not in scope
+            builtin = token.lower() in _FUNCTIONS
+            call = opening and (function or builtin or token == "Out")
+            atom = _is_name(token) or token[0].isdigit() or token.startswith(".") or token == "%"
+            previous_atom = (
+                _is_name(previous) or previous[:1].isdigit()
+                or previous.startswith(".") or previous == "%"
+            )
+            if (previous_atom or previous in (")", "]")) and (atom or token == "("):
+                implicit = (
+                    (previous[:1].isdigit() or previous in (")", "]"))
+                    and (_is_name(token) or token in ("(", "%"))
+                ) or (_is_name(previous) and len(previous) == 1 and token == "(")
+                if numeric or not implicit:
+                    raise ValueError("곱셈에는 *를 사용하세요.")
+                pieces.append("*")
+
+            end_token = token
+            if call:
+                end = _group_end(tokens, index + 1)
+                arguments = _arguments(" ".join(tokens[index + 1:end + 1]))
+                if token == "Out":
+                    if len(arguments) != 1 or not re.fullmatch(r"[0-9]{1,12}", arguments[0]):
+                        raise ValueError("Out[n]에는 양의 실행 번호를 입력하세요.")
+                    if next_token != "[":
+                        raise ValueError("이전 결과 참조는 Out[n] 형식입니다.")
+                    piece = f"({self._previous(int(arguments[0]))})"
+                else:
+                    values = [
+                        self._expand(argument, scope, active, numeric=numeric, depth=depth + 1)
+                        for argument in arguments
+                    ]
+                    if function:
+                        definition = self._functions[token]
+                        if token in active:
+                            raise ValueError(f"재귀 또는 순환 함수 호출입니다 ({token}).")
+                        if len(values) != len(definition.parameters):
+                            raise ValueError(f"{token} 함수의 인수 개수가 올바르지 않습니다.")
+                        local = dict(zip(definition.parameters, values))
+                        body = self._expand(definition.body, local, (*active, token),
+                                            numeric=numeric, depth=depth + 1)
+                        piece = f"({body})"
+                    else:
+                        if len(values) != 1:
+                            raise ValueError(f"{token} 함수에는 인수 하나가 필요합니다.")
+                        piece = f"{_FUNCTIONS[token.lower()]}({values[0]})"
+                index = end
+                end_token = ")"
+            elif token == "%":
+                piece = f"({self._previous()})"
+            elif token in scope:
+                value = scope[token]
+                piece = token if value == token else f"({value})"
+            elif token in self._variables:
+                piece = f"({self._variables[token]})"
+            elif token == "Pi":
+                piece = "pi"
+            elif token in ("[", "]", "{", "}", ",", ":", ".", ";", "\0"):
+                raise ValueError("지원하지 않는 수식 문법입니다.")
+            else:
+                piece = token
+
+            size += len(piece) + 2
+            if size > _MAX_EXPRESSION:
+                raise ValueError("치환한 수식이 너무 깁니다.")
+            pieces.append(piece)
+            previous = end_token
+            index += 1
+        return " ".join(pieces)
+
+    def _bound_scope(self, variables: list[str]) -> dict[str, str]:
+        return {variable: variable for variable in variables}
+
+    def _command(self, source: str, name: str) -> Cell:
+        match = re.match(r"\s*[A-Za-z][A-Za-z0-9_]*\s*", source)
+        fields = _arguments(source[match.end():].rstrip())
+        if len(fields) != _ARG_COUNTS[name]:
+            raise ValueError(f"{name} 명령의 인수 개수가 올바르지 않습니다.")
+        numeric = name in ("Plot", "Plot3D")
+        ranges = []
+        variables = []
+        if numeric or (name == "Integrate" and fields[1].startswith("{")):
+            ranges = [_range(field) for field in fields[1:]]
+            variables = [variable for variable, _, _ in ranges]
+        elif name in ("D", "Integrate"):
+            variables = [_variable(fields[1])]
+
+        fields[0] = self._expand(fields[0], self._bound_scope(variables), numeric=numeric)
+        if ranges:
+            fields[1:] = [
+                "{" + ",".join((
+                    variable, self._expand(lower, numeric=numeric), self._expand(upper, numeric=numeric),
+                )) + "}"
+                for variable, lower, upper in ranges
+            ]
+        return parse_command(name + "[" + ",".join(fields) + "]")
+
+    def _request(self, cell: Cell) -> Cell:
+        name = command_name(cell.text) if cell.kind == "math" else None
+        if name in _ARG_COUNTS:
+            return self._command(cell.text, name)
+        if cell.kind in PLOT_KINDS:
+            axes = ["x", "y"] if cell.kind == "plot3d" else ["x"]
+            ranges = [("lower", "upper")]
+            if cell.kind == "plot3d":
+                ranges.append(("y_lower", "y_upper"))
+            # Legacy plot cells still accept expressions in session-defined bounds.
+            fields = [
+                "{" + ",".join((axis, getattr(cell, low), getattr(cell, high))) + "}"
+                for axis, (low, high) in zip(axes, ranges)
+            ]
+            command = "Plot3D" if cell.kind == "plot3d" else "Plot"
+            return self._command(command + "[" + ",".join([cell.text, *fields]) + "]", command)
+
+        operation = Operation[cell.operation]
+        variable = cell.variable.strip() or "x"
+        scope = self._bound_scope([variable]) if operation in VARIABLE_OPERATIONS else {}
+        request = replace(cell, text=self._expand(cell.text, scope))
+        if operation == Operation.DEFINITE_INTEGRAL:
+            request.lower = self._expand(cell.lower)
+            request.upper = self._expand(cell.upper)
+        return request
+
+    def _validate_definition(self, source: str) -> Output:
+        # Polynomial validation supports multiple symbols. The calculus
+        # normalizer additionally supports exact elementary real expressions.
+        names = set(_IDENTIFIER.findall(source))
+        elementary = set(_FUNCTIONS) | {"pi", "E"}
+        free = names - elementary
+        if len(free) > 1 or not names.intersection(elementary):
+            output = Cell(text=source, operation=Operation.EXPAND.name).evaluate(self._engine)
+            if output.status == "OK" or len(free) > 1:
+                return output
+        variable = next(iter(free), "x")
+        return Output.from_result(self._engine.execute(
+            Operation.NORMALIZE_CALCULUS, source, variable=variable,
+        ))
+
+    def _define(self, match: re.Match[str]) -> tuple[Output, str]:
+        name, parens, brackets, body = match.groups()
+        _name(name)
+        if not body.strip() or "=" in body:
+            raise ValueError("정의의 오른쪽에는 하나의 수식을 입력하세요.")
+        if parens is None and brackets is None:
+            if name in self._functions:
+                raise ValueError("이미 함수로 정의된 이름입니다.")
+            expanded = self._expand(body)
+            if name in _IDENTIFIER.findall(expanded):
+                raise ValueError(f"순환 변수 정의입니다 ({name}).")
+            output = self._validate_definition(expanded)
+            if output.status == "OK":
+                self._variables[name] = expanded if output.conditions else output.expression
+            return output, "math"
+
+        if name in self._variables:
+            raise ValueError("이미 변수로 정의된 이름입니다.")
+        parameters = []
+        for parameter in (parens if parens is not None else brackets).split(","):
+            parameter = parameter.strip()
+            if brackets is not None:
+                if not parameter.endswith("_"):
+                    raise ValueError("함수 정의의 매개변수는 이름_ 형식입니다.")
+                parameter = parameter[:-1]
+            parameters.append(_name(parameter))
+        if len(set(parameters)) != len(parameters) or name in parameters:
+            raise ValueError("함수 매개변수 이름은 서로 달라야 합니다.")
+        # Temporarily validate against the new definition, so redefinition
+        # cannot introduce a call cycle or accidentally use its old body.
+        original = self._functions.get(name)
+        self._functions[name] = _Function(tuple(parameters), body)
+        validated = False
+        try:
+            expanded = self._expand(body, self._bound_scope(parameters), (name,))
+            output = self._validate_definition(expanded)
+            validated = output.status == "OK"
+        finally:
+            if not validated:
+                if original is None:
+                    self._functions.pop(name, None)
+                else:
+                    self._functions[name] = original
+        return output, "function"
+
+    def _has_reference(self, source: str) -> bool:
+        names = set(_IDENTIFIER.findall(source))
+        return bool(names.intersection(self._variables) or names.intersection(self._functions)
+                    or "%" in source or "Out" in names)
+
+    def evaluate(self, cell: Cell) -> Output | PlotData | None:
+        """Evaluate a source cell without mutating it; log one non-text attempt."""
+        if cell.kind == "text":
+            return None
+        kind = "math"
+        scalar_allowed = True
+        try:
+            definition = (
+                _ASSIGNMENT.fullmatch(cell.text)
+                if cell.kind == "math" and cell.operation != Operation.SOLVE.name else None
+            )
+            if definition is not None:
+                output, kind = self._define(definition)
+            else:
+                request = self._request(cell)
+                if request.kind in PLOT_KINDS:
+                    output = sample_plot(request)
+                    kind = "plot"
+                else:
+                    output = request.evaluate(self._engine)
+                    scalar_allowed = request.operation != Operation.SOLVE.name
+                    if (output.status != "OK" and request.operation == Operation.EXPAND_STEPS.name
+                            and self._has_reference(cell.text)):
+                        output = self._validate_definition(request.text)
+        except ValueError as exc:
+            output = Output("INVALID_REQUEST", error=str(exc))
+        except Exception as exc:
+            output = Output("INTERNAL_ERROR", error=str(exc))
+
+        scalar = None
+        if isinstance(output, Output):
+            if output.status not in ("OK", "NO_REAL_ROOTS", "ALL_REAL_NUMBERS"):
+                kind = "error"
+            elif (kind == "math" and output.status == "OK" and output.expression
+                  and not output.conditions and not output.roots
+                  and scalar_allowed):
+                scalar = output.expression
+        self._history.append(HistoryEntry(kind, scalar))
+        return output
