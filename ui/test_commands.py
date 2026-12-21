@@ -2,10 +2,13 @@
 
 import math
 import os
+import sys
 import unittest
+from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bindings" / "python"))
 from whales_union import Engine, Operation
 
 from commands import parse_command
@@ -15,7 +18,7 @@ from plot import sample_plot
 
 class CommandTests(unittest.TestCase):
     def test_ordinary_input_uses_the_existing_path(self):
-        for source in (" (x+1)^2 ", "sin(x)", "D + Plot", "Expand(x)", "F[x_,y_]"):
+        for source in (" (x+1)^2 ", "sin(x)", "D + Plot", "Expand(x)"):
             with self.subTest(source=source):
                 self.assertIsNone(parse_command(source))
 
@@ -75,6 +78,7 @@ class CommandTests(unittest.TestCase):
             "Plot[x,{x,0,__import__('os')}]",
             "Plot[x,{t,-1,1}]", "Plot[e,{e,0,1}]", "Plot3D[x,{x,0,1}]",
             "Plot3D[x,{x,0,1},{x,0,1}]", "Plot[x,{x,0,1},{y,0,1}]",
+            "F[x_,y_]", "DensityPlot[x,{x,0,1},{y,0,1}]",
         )
         for source in cases:
             with self.subTest(source=source), self.assertRaises(ValueError):

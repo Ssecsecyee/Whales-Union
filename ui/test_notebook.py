@@ -1,6 +1,8 @@
 """Offscreen interaction checks using the actual Whales Union native engine."""
 
 import os
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -148,7 +150,9 @@ class NotebookTests(unittest.TestCase):
         window.plot2d_action.trigger()
         window.plot3d_action.trigger()
         self.assertEqual([widget.cell.kind for widget in window.cells],
-                         ["math", "math", "text", "plot2d", "plot3d", "math"])
+                         ["math", "math", "text", "math", "math", "math"])
+        self.assertEqual(window.cells[3].cell.text, "Plot[Sin[x],{x,-Pi,Pi}]")
+        self.assertEqual(window.cells[4].cell.text, "Plot3D[Sin[x]*Cos[y],{x,-3,3},{y,-3,3}]")
         self.assertIs(window.cells[-1], last)
         self.assertEqual(last.select_button.text(), "06  ·  수식")
         self.assertEqual([window.cell_layout.itemAt(i).widget() for i in range(6)], window.cells)
@@ -230,6 +234,122 @@ class NotebookTests(unittest.TestCase):
             self.assertEqual(len(window.cells), 3)
             self.assertTrue(window.dirty)
             self.assertEqual(window.cells[1].cell.operation, "DEFINITE_INTEGRAL")
+
+    def test_command_cells_run_and_restore_with_folded_group(self):
+        window = self.window
+        sources = [
+            "Expand[(x+1)^2]", "D[Sin[t],t]", "Integrate[Cos[x],x]",
+            "Integrate[Sin[x],{x,0,Pi}]", "Plot[Sin[t],{t,-Pi,Pi}]",
+            "Plot3D[Sin[u]*Cos[v],{u,-3,3},{v,-3,3}]",
+        ]
+        window.reset_document([Cell(text=source) for source in sources])
+        window.add_group(window.cells[3], window.cells[-1], True)
+        window.sync_groups()
+        window.run_all()
+        self.wait_for_engine()
+        self.assertEqual([widget.cell.output.expression for widget in window.cells[:4]],
+                         ["1 + 2*x + x^2", "cos(t)", "sin(x)", "2"])
+        line, surface = window.cells[-2:]
+        self.assertTrue(line.isHidden() and surface.isHidden())
+        self.assertTrue(line.cell.plot_ready and surface.cell.plot_ready)
+        self.assertEqual(line.plot_widget.axes.name, "rectilinear")
+        self.assertEqual(line.plot_widget.axes.get_xlabel(), "t")
+        self.assertEqual(surface.plot_widget.axes.name, "3d")
+        self.assertEqual((surface.plot_widget.axes.get_xlabel(), surface.plot_widget.axes.get_ylabel()), ("u", "v"))
+        self.assertEqual([widget.cell.text for widget in window.cells], sources)
+        self.assertTrue(all(widget.cell.kind == "math" for widget in window.cells))
+        self.assertEqual(len(window.cells), 6)
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "commands.wun"
+            expected = [widget.cell for widget in window.cells]
+            self.assertTrue(window.write_path(path))
+            self.assertEqual(load(path), expected)
+            self.assertTrue(window.open_path(path))
+            self.wait_for_engine()
+            self.assertEqual([widget.cell for widget in window.cells], expected)
+            self.assertIsNotNone(window.cells[-2].plot_widget)
+            self.assertIsNotNone(window.cells[-1].plot_widget)
+            self.assertTrue(window.cells[-1].isHidden())
+            self.assertFalse(window.dirty)
+            self.assertEqual(len(window.cells), 6)
+            window.toggle_group(window.groups[0])
+            self.assertFalse(window.cells[-1].isHidden())
+
+    def test_cold_process_mixed_formula_and_plot_output(self):
+        # The suite may already have loaded Matplotlib. Check simultaneous
+        # first-use formula and graph rendering in a fresh interpreter.
+        script = """
+import time
+from main import QApplication, NotebookWindow
+from formula import FormulaLabel
+from notebook import Cell
+app = QApplication([])
+window = NotebookWindow()
+window.reset_document([Cell(text="D[Sin[x],x]"), Cell(text="Plot[Sin[x],{x,-Pi,Pi}]")])
+window.show()
+app.processEvents()
+window.run_all()
+deadline = time.monotonic() + 15
+while window.worker is not None and time.monotonic() < deadline:
+    app.processEvents()
+    time.sleep(0.01)
+assert window.worker is None
+assert window.cells[0].cell.output.expression == "cos(x)"
+assert window.cells[1].cell.plot_ready, window.cells[1].cell.output
+assert window.cells[1].plot_widget is not None
+result = window.cells[0].output_box.findChild(FormulaLabel, "result")
+while result.mask is None and time.monotonic() < deadline:
+    app.processEvents()
+    time.sleep(0.01)
+assert result.mask is not None
+window.dirty = False
+window.close()
+"""
+        result = subprocess.run([sys.executable, "-c", script], cwd=Path(__file__).parent,
+                                capture_output=True, text=True, timeout=25)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_command_cell_edit_transitions_and_keyboard_append(self):
+        window = self.window
+        cell = window.cells[0]
+        self.assertTrue(cell.controls.isHidden())
+        cell.details_button.click()
+        self.assertFalse(cell.controls.isHidden())
+        cell.editor.setPlainText("Plot[Sin[x],{x,-Pi,Pi}]")
+        self.assertTrue(cell.controls.isHidden())
+        cell.editor.setFocus()
+        QTest.keyClick(cell.editor, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+        self.wait_for_engine()
+        self.assertTrue(cell.cell.plot_ready)
+        self.assertIsNotNone(cell.plot_widget)
+        self.assertEqual(len(window.cells), 2)
+        self.assertIs(self.app.focusWidget(), window.cells[-1].editor)
+
+        cell.editor.setPlainText("D[Sin[x],x]")
+        self.assertIsNone(cell.plot_widget)
+        self.assertFalse(cell.cell.plot_ready)
+        cell.editor.setFocus()
+        window.run_selected()
+        self.wait_for_engine()
+        self.assertEqual(cell.cell.output.expression, "cos(x)")
+        result = cell.output_box.findChild(FormulaLabel, "result")
+        self.assertTrue(result.render_key[1])
+        self.assertIsNone(cell.plot_widget)
+        for source in ("Plot[x,{x,1,0}]", "DensityPlot[x,{x,0,1},{y,0,1}]"):
+            cell.editor.setPlainText(source)
+            self.assertIsNone(cell.cell.output)
+            window.run_selected()
+            self.wait_for_engine()
+            self.assertEqual(cell.cell.output.status, "INVALID_REQUEST")
+            self.assertFalse(cell.cell.plot_ready)
+            self.assertIsNone(cell.plot_widget)
+
+        cell.editor.setPlainText("(x+1)^2")
+        self.assertFalse(cell.controls.isHidden())
+        window.run_selected()
+        self.wait_for_engine()
+        self.assertEqual(cell.cell.output.expression, "1 + 2*x + x^2")
 
     def test_render_and_invalid_document(self):
         self.assertEqual(math_html("x^12 < 2"), "x<sup>12</sup> &lt; 2")

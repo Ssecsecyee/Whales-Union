@@ -95,6 +95,14 @@ class Cell:
     y_upper: str = "5"
     plot_ready: bool = False
 
+    def execution_request(self) -> Cell:
+        """Resolve a command without changing the original document cell."""
+        if self.kind == "math":
+            from commands import parse_command
+
+            return parse_command(self.text) or self
+        return self
+
     def evaluate(self, engine) -> Output:
         operation = Operation[self.operation]
         return Output.from_result(engine.execute(
@@ -112,12 +120,16 @@ class Cell:
             raise ValueError("지원하지 않는 셀 종류 또는 연산입니다.")
         output = data["output"]
         plot_fields = {}
-        if kind in PLOT_KINDS:
-            plot_ready = data["plot_ready"]
+        if version == VERSION and kind != "text":
+            plot_ready = data["plot_ready"] if kind in PLOT_KINDS else data.get("plot_ready", False)
             if type(plot_ready) is not bool:
                 raise ValueError("그래프 결과 상태가 올바르지 않습니다.")
-            plot_fields = dict(y_lower=string(data["y_lower"]), y_upper=string(data["y_upper"]),
-                               plot_ready=plot_ready)
+            plot_fields = dict(plot_ready=plot_ready)
+            if kind in PLOT_KINDS:
+                plot_fields.update(y_lower=string(data["y_lower"]), y_upper=string(data["y_upper"]))
+            else:
+                plot_fields.update(y_lower=string(data.get("y_lower", "-5")),
+                                   y_upper=string(data.get("y_upper", "5")))
         return cls(
             kind, string(data["text"]), operation, string(data["variable"]),
             string(data["lower"]), string(data["upper"]),

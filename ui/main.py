@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bindings" / "python"))
 from whales_union import Engine, Operation
 from notebook import Cell, CellGroup, Output, OPERATIONS, PLOT_KINDS, VARIABLE_OPERATIONS, encode, load_document
+from commands import command_name, plot_axis_names
 from formula import FormulaLabel, FormulaRenderer, math_html
 
 if TYPE_CHECKING:
@@ -102,14 +103,15 @@ class EngineThread(QThread):
         for index, cell in self.requests:
             self.started_cell.emit(index)
             try:
-                if cell.kind in PLOT_KINDS:
+                request = cell.execution_request()
+                if request.kind in PLOT_KINDS:
                     from plot import sample_plot
 
-                    output = sample_plot(cell)
+                    output = sample_plot(request)
                 else:
                     if engine is None:
                         engine = Engine(self.library)
-                    output = cell.evaluate(engine)
+                    output = request.evaluate(engine)
             except ValueError as exc:
                 output = Output("INVALID_REQUEST", error=str(exc))
             except Exception as exc:
@@ -176,6 +178,12 @@ class CellWidget(QFrame):
         header.addWidget(self.select_button)
         self.set_number(number)
         header.addStretch()
+        self.details_button = QPushButton("연산 설정")
+        self.details_button.setObjectName("copy")
+        self.details_button.setCheckable(True)
+        self.details_button.setChecked(cell.operation != Operation.EXPAND_STEPS.name)
+        self.details_button.setToolTip("일반 수식의 연산 종류와 변수 설정")
+        header.addWidget(self.details_button)
         self.state = label("", "muted")
         header.addWidget(self.state)
         self.layout.addLayout(header)
@@ -221,7 +229,7 @@ class CellWidget(QFrame):
             self.editor.execute_all_requested.connect(self.execute_all_requested)
         self.editor.setObjectName("note" if cell.kind == "text" else "expression")
         self.editor.setPlaceholderText({
-            "math": "수식을 입력하세요 (예: (x+1)^3)", "text": "설명이나 메모를 작성하세요",
+            "math": "수식 또는 명령 (예: (x+1)^3, D[Sin[x],x])", "text": "설명이나 메모를 작성하세요",
             "plot2d": "y = f(x)  예: sin(x)", "plot3d": "z = f(x, y)  예: sin(x)*cos(y)",
         }[cell.kind])
         self.editor.setAccessibleName(CELL_NAMES[cell.kind] + " 입력")
@@ -239,6 +247,7 @@ class CellWidget(QFrame):
         self.steps_box: QWidget | None = None
         self.controls.setVisible(cell.kind != "text")
         self.update_controls()
+        self.details_button.toggled.connect(self.update_controls)
         self.render_output()
         self.editor.textChanged.connect(self.update_input)
         self.operation.currentIndexChanged.connect(self.update_input)
@@ -260,6 +269,9 @@ class CellWidget(QFrame):
         rail.update()
 
     def update_controls(self):
+        plain_math = self.cell.kind == "math" and command_name(self.cell.text) is None
+        self.details_button.setVisible(plain_math)
+        self.controls.setVisible(self.is_plot or (plain_math and self.details_button.isChecked()))
         self.operation_label.setVisible(not self.is_plot)
         self.operation.setVisible(not self.is_plot)
         operation = Operation[self.operation.currentData()]
@@ -286,12 +298,15 @@ class CellWidget(QFrame):
     def set_busy(self, busy: bool):
         self.editor.setReadOnly(busy)
         self.controls.setEnabled(not busy)
+        self.details_button.setEnabled(not busy)
 
     def begin_run(self):
         self.state.setText("실행 대기 · 이전 결과" if self.rendered_output is not None else "실행 대기")
 
     def formula(self, expression: str, *, name="step", points=12) -> FormulaLabel:
-        calculus = Operation[self.cell.operation] >= Operation.NORMALIZE_CALCULUS
+        command = command_name(self.cell.text) if self.cell.kind == "math" else None
+        calculus = (command in ("D", "Integrate") if command else
+                    Operation[self.cell.operation] >= Operation.NORMALIZE_CALCULUS)
         return FormulaLabel(expression, self.renderer, calculus=calculus, name=name, points=points)
 
     def render_output(self, *, expand_steps=False, plot: PlotData | None = None):
@@ -328,6 +343,10 @@ class CellWidget(QFrame):
             from plot_widget import PlotWidget
 
             self.plot_widget = PlotWidget(plot)
+            if self.cell.kind == "math":
+                x_name, y_name = plot_axis_names(self.cell.text)
+                self.plot_widget.axes.set_xlabel(x_name)
+                self.plot_widget.axes.set_ylabel(y_name)
             self.output_layout.addWidget(self.plot_widget)
             self.output_box.show()
             return
@@ -766,8 +785,9 @@ class NotebookWindow(QMainWindow):
         self.update_title()
 
     def add_plot(self, kind: str):
-        example = "sin(x)" if kind == "plot2d" else "sin(x)*cos(y)"
-        self.insert_cell(Cell(kind=kind, text=example, lower="-6.28", upper="6.28"))
+        example = ("Plot[Sin[x],{x,-Pi,Pi}]" if kind == "plot2d" else
+                   "Plot3D[Sin[x]*Cos[y],{x,-3,3},{y,-3,3}]")
+        self.insert_cell(Cell(text=example))
 
     def delete_cell(self):
         if self.active is None or self.worker is not None:
@@ -877,7 +897,7 @@ class NotebookWindow(QMainWindow):
     def flush_results(self):
         # Coalesce queued results, then return control to Qt between bounded batches.
         limit = 16
-        if any(self.cells[index].is_plot for index, _ in self.pending_results):
+        if any(not isinstance(output, Output) for _, output in self.pending_results):
             limit = 2
         elif all(self.cells[index].rendered_output == output for index, output in self.pending_results):
             limit = len(self.pending_results)

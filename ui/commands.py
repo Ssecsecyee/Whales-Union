@@ -9,7 +9,7 @@ from whales_union import Operation
 from notebook import Cell
 
 
-_COMMAND = re.compile(r"\s*(Expand|D|Integrate|Plot3D|Plot)\s*(?=\[)")
+_COMMAND = re.compile(r"\s*([A-Za-z][A-Za-z0-9_]*)\s*(?=\[)")
 _IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 _TOKEN = re.compile(
     r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
@@ -128,10 +128,26 @@ def _plot_cell(command: str, fields: list[str]) -> Cell:
     return Cell(kind="plot2d", text=text, lower=lower, upper=upper)
 
 
+def command_name(source: str) -> str | None:
+    match = _COMMAND.match(source)
+    return match[1] if match else None
+
+
+def plot_axis_names(source: str) -> tuple[str, str]:
+    """Recover the display labels from a successfully evaluated plot command."""
+    match = _COMMAND.match(source)
+    if match is None or match[1] not in ("Plot", "Plot3D"):
+        return "x", "y"
+    fields = _arguments(source[match.end():].rstrip())
+    x, _, _ = _range(fields[1])
+    y = _range(fields[2])[0] if match[1] == "Plot3D" else "y"
+    return x, y
+
+
 def parse_command(source: str) -> Cell | None:
     """Return an execution cell for a supported command, or None for ordinary input.
 
-    Raises ValueError for malformed recognized commands. Pass a math result to
+    Raises ValueError for unsupported or malformed commands. Pass a math result to
     Cell.evaluate(engine) and a plot result to plot.sample_plot(cell). Keep the
     original source in the document cell for editing, saving, and re-execution.
     """
@@ -139,6 +155,8 @@ def parse_command(source: str) -> Cell | None:
     if match is None:
         return None
     command = match[1]
+    if command not in _ARG_COUNTS:
+        raise ValueError(f"지원하지 않는 명령입니다 ({command}).")
     fields = _arguments(source[match.end():].rstrip())
     if len(fields) != _ARG_COUNTS[command]:
         raise ValueError(f"{command} 명령에는 인수 {_ARG_COUNTS[command]}개가 필요합니다.")

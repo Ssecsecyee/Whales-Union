@@ -241,6 +241,8 @@ class FormulaRenderer(QObject):
             return None
         try:
             # The import and font discovery are deferred until the first visible formula.
+            # Finish initializing the parent package before QtAgg imports its submodules.
+            import matplotlib
             from matplotlib.font_manager import FontProperties
             from matplotlib.mathtext import MathTextParser
             import numpy as np

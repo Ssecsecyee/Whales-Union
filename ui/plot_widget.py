@@ -1,5 +1,7 @@
 """Matplotlib canvases embedded in Qt notebook cells."""
 
+# Wait for parent package initialization if the formula worker started it first.
+import matplotlib
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
 from matplotlib.figure import Figure
 from PySide6.QtGui import QPalette
