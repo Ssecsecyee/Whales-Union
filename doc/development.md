@@ -2,7 +2,7 @@
 
 ## 빌드와 검증
 
-CMake 3.25 이상, Ninja, Git 및 C/C++ 컴파일러가 필요하다. CMake는 고정된 SymEngine 소스를 가져와 정적 라이브러리로 빌드하고 `wu_core`, `wu_rules`, CLI 및 회귀 테스트 타깃을 구성한다.
+CMake 3.25 이상, Ninja, Git 및 C/C++ 컴파일러가 필요하다. CMake는 고정된 SymEngine 소스를 가져와 정적 라이브러리로 빌드하고 `wu_core`, `wu_rules`, `wu_api` 공유 라이브러리, CLI 및 회귀 테스트 타깃을 구성한다.
 
 | 환경 | 도구 |
 |---|---|
@@ -27,7 +27,7 @@ SymEngine은 Boost.Multiprecision과 Random의 헤더를 사용하므로 Boost �
 
 ### WSL2/Linux 네이티브 빌드
 
-Ubuntu 24.04에서는 `sudo apt-get install build-essential cmake ninja-build git libboost1.83-dev`로 필요한 도구와 Boost 헤더를 설치한다. Linux에서는 다음을 실행한다.
+Ubuntu 24.04에서는 `sudo apt-get install build-essential cmake ninja-build git libboost1.83-dev python3`로 필요한 도구, Boost 헤더 및 Python 연결 검증 환경을 설치한다. Linux에서는 다음을 실행한다.
 
 ```bash
 cmake --preset linux-debug
@@ -43,7 +43,7 @@ ctest --preset linux-debug
 
 최초 구성 시 CMake FetchContent가 고정 커밋의 SymEngine을 가져온다. 오프라인 빌드에는 검증된 동일 커밋의 기존 원본을 `-DFETCHCONTENT_SOURCE_DIR_SYMENGINE=<경로>`로 지정한다. 원본을 변경하지 않고 빌드 출력은 프로젝트 `build/`에 둔다.
 
-정확도 테스트는 `expansion.correctness`, `like_terms.correctness`, `expansion_steps.correctness`, `factor.correctness`, `equation.correctness`, `derivative.correctness`, `integral.correctness`, `definite_integral.correctness` CTest 타깃으로 실행한다. GitHub CI 연동은 WU-01 및 WU-04의 후속 작업이다.
+정확도 테스트는 `expansion.correctness`, `like_terms.correctness`, `expansion_steps.correctness`, `factor.correctness`, `equation.correctness`, `derivative.correctness`, `integral.correctness`, `definite_integral.correctness` CTest 타깃으로 실행한다. `api.correctness`는 C ABI를 검증하고 `api.python`은 Python 3 인터프리터가 발견된 경우 등록한다. 전체 API 검증에서는 필요에 따라 CMake 구성에 `-DPython3_EXECUTABLE=<Python 경로>`를 지정한다. GitHub CI 연동은 WU-01 및 WU-04의 후속 작업이다.
 
 외부 라이브러리의 원본 소스 조사, PoC 및 채택 절차는 [third_party 운영 규칙](../third_party/README.md)을 따른다.
 
@@ -56,7 +56,7 @@ docker build --tag whales-union-dev docker
 docker run --rm --mount "type=bind,source=$($PWD.Path),target=/workspace" whales-union-dev bash -c "cmake --preset linux-debug && cmake --build --preset linux-debug --parallel 2"
 ```
 
-개발 이미지는 Ubuntu 24.04 LTS와 GCC, CMake, Ninja, Git, Boost 1.83.0 헤더를 사용한다. 이미지 빌드에는 최초 이미지 및 패키지 다운로드를 위한 인터넷 연결이 필요하다. `docker/`만 이미지의 빌드 컨텍스트로 사용하며, 실행 시 프로젝트를 `/workspace`에 마운트한다. 빌드 결과는 호스트의 `build/linux-debug/`에 저장된다. 동일 Worktree에서 WSL2와 Docker를 전환할 때는 `cmake --preset linux-debug --fresh`로 CMake 캐시를 다시 생성한다.
+개발 이미지는 Ubuntu 24.04 LTS와 GCC, CMake, Ninja, Git, Boost 1.83.0 헤더 및 Python 3을 사용한다. 이미지 빌드에는 최초 이미지 및 패키지 다운로드를 위한 인터넷 연결이 필요하다. `docker/`만 이미지의 빌드 컨텍스트로 사용하며, 실행 시 프로젝트를 `/workspace`에 마운트한다. 빌드 결과는 호스트의 `build/linux-debug/`에 저장된다. 동일 Worktree에서 WSL2와 Docker를 전환할 때는 `cmake --preset linux-debug --fresh`로 CMake 캐시를 다시 생성한다.
 
 위 명령으로 CMake 구성과 네이티브 라이브러리 빌드를 검증한다. 기존 SymEngine 원본을 사용하려면 다음과 같이 경로를 지정한다. `$symengineSource`는 채택한 커밋으로 체크아웃된 원본의 절대 경로다. 앞서 다운로드된 소스를 다시 가져오도록 전환할 때는 `-U FETCHCONTENT_SOURCE_DIR_SYMENGINE` 옵션을 구성 명령에 전달한다.
 
@@ -83,6 +83,19 @@ Release 구성에서 `wu_benchmark`를 사용한다. `--list`는 대표 입력 �
 ```
 
 Linux에서는 같은 Release 구성을 빌드한 뒤 `./build/linux-release/benchmarks/wu_benchmark --case factor_integer` 형식으로 실행한다. 한 번의 준비 호출 이후 실제 API 호출·결과 확인·해제까지의 실행 시간 중앙값과 95백분위(마이크로초), 입력 크기·항수 또는 차수, 반복 횟수를 TSV로 출력한다. 메모리는 Windows PeakWorkingSetSize 또는 Linux ru_maxrss를 바이트로 환산한 프로세스 최대 상주 메모리다. 입력별 비교는 `--case`를 각기 새 프로세스에서 실행하며, 출력 파일은 `build/` 또는 Git에서 제외된 `benchmarks/results/`에 보관한다.
+
+### 공통 C API 및 Python 브릿지
+
+일반 CMake 프리셋 빌드에는 `wu_api` 공유 라이브러리 타깃이 포함된다. Windows의 `build/windows-release/api/whales_union_api.dll`과 Linux의 `build/linux-release/api/libwhales_union_api.so`가 Release 산출물이다. ABI 선언과 소유권 계약은 [C API 헤더](../api/include/whales_union/api.h)를 확인한다.
+
+Python 브릿지는 Python 3.10 이상의 표준 라이브러리 `ctypes`를 사용한다. 프로젝트 루트에서 다음 명령으로 연결을 확인할 수 있다.
+
+```powershell
+$env:PYTHONPATH = Join-Path $PWD.Path 'bindings/python'
+python -c "from whales_union import Engine, Operation; print(Engine().execute(Operation.DIFFERENTIATE_STEPS, 'sin(x^2)').expression)"
+```
+
+Linux에서는 `PYTHONPATH=bindings/python python3 -c 'from whales_union import Engine, Operation; print(Engine().execute(Operation.DIFFERENTIATE_STEPS, "sin(x^2)").expression)'`을 실행한다. `Engine()`은 패키지 인접 위치 및 CMake 프리셋 출력에서 라이브러리를 찾으며, 다른 위치는 `Engine(library_path=...)` 또는 `WHALES_UNION_LIBRARY`로 지정할 수 있다. `Result`에는 상태, 수식, 오류, 단계별 풀이, 조건, 근, 정적분의 원시함수 및 끝점 값이 포함된다.
 
 ## Git 운영
 

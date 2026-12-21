@@ -21,6 +21,17 @@ Windows Debug 빌드 후 프로젝트 루트에서 실행하는 예시다.
 .\build\windows-debug\rules\wu_definite.exe 'sin(x)' '0' 'pi'
 ```
 
+## Python 연산 API
+
+공유 라이브러리를 빌드한 후 `bindings/python`을 `PYTHONPATH`에 추가해 공통 연산 API를 사용할 수 있다.
+
+```python
+from whales_union import Engine, Operation
+
+result = Engine().execute(Operation.DEFINITE_INTEGRAL, "sin(x)", lower="0", upper="pi")
+print(result.expression)  # 2
+```
+
 ## 문서
 
 - [아키텍처 및 개발 범위](doc/architecture.md)
