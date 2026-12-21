@@ -1,0 +1,157 @@
+"""Translate explicit notebook commands into transient execution cells."""
+
+from __future__ import annotations
+
+import re
+
+from whales_union import Operation
+
+from notebook import Cell
+
+
+_COMMAND = re.compile(r"\s*(Expand|D|Integrate|Plot3D|Plot)\s*(?=\[)")
+_IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
+_TOKEN = re.compile(
+    r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
+    r"|(?P<name>[A-Za-z_][A-Za-z_0-9]*)(?P<opening>\s*[\[(])?"
+)
+_FUNCTIONS = {
+    "sin": "sin", "cos": "cos", "tan": "tan", "sqrt": "sqrt",
+    "exp": "exp", "log": "log", "ln": "log", "abs": "abs",
+    "arcsin": "asin", "arccos": "acos", "arctan": "atan",
+    "asin": "asin", "acos": "acos", "atan": "atan",
+}
+_CLOSING = {"[": "]", "(": ")", "{": "}"}
+_ARG_COUNTS = {"Expand": 1, "D": 2, "Integrate": 2, "Plot": 2, "Plot3D": 3}
+
+
+def _arguments(group: str) -> list[str]:
+    """Split a complete bracketed group at commas on its outermost level."""
+    closings = []
+    fields = []
+    start = 1
+    for index, character in enumerate(group):
+        if character in _CLOSING:
+            closings.append(_CLOSING[character])
+        elif character in _CLOSING.values():
+            if not closings or closings.pop() != character:
+                break
+            if not closings:
+                fields.append(group[start:index].strip())
+                if index != len(group) - 1:
+                    break
+                if not all(fields):
+                    raise ValueError("명령의 인수를 비워 둘 수 없습니다.")
+                return fields
+        elif character == "," and len(closings) == 1:
+            fields.append(group[start:index].strip())
+            start = index + 1
+    raise ValueError("명령의 괄호 짝과 닫는 괄호 뒤에 남은 입력을 확인하세요.")
+
+
+def _variable(value: str) -> str:
+    if (not _IDENTIFIER.fullmatch(value) or value.lower() in _FUNCTIONS
+            or value in ("pi", "Pi", "E")):
+        raise ValueError("변수에는 예약어가 아닌 영문 식별자를 입력하세요.")
+    return value
+
+
+def _range(value: str) -> tuple[str, str, str]:
+    if not value.startswith("{"):
+        raise ValueError("범위는 {변수, 시작값, 끝값} 형식으로 입력하세요.")
+    fields = _arguments(value)
+    if len(fields) != 3:
+        raise ValueError("범위는 {변수, 시작값, 끝값} 형식으로 입력하세요.")
+    variable, lower, upper = fields
+    return _variable(variable), lower, upper
+
+
+def _expression(source: str, axes: dict[str, str] | None = None) -> str:
+    def normalize(token: re.Match[str]) -> str:
+        name, opening = token.group("name", "opening")
+        if name is None:
+            return token[0]
+        if opening and name.lower() in _FUNCTIONS:
+            return _FUNCTIONS[name.lower()] + "("
+        if opening and opening.endswith("["):
+            raise ValueError(f"지원하지 않는 함수입니다 ({name}).")
+        if axes is not None and opening is None:
+            if name in axes:
+                return axes[name]
+            if name in ("x", "y"):
+                raise ValueError(f"그래프 범위에 {name} 변수를 선언하세요.")
+        if name == "Pi":
+            return "pi" + (opening or "")
+        return token[0]
+
+    normalized = _TOKEN.sub(normalize, source)
+    if any(character in normalized for character in "[{},\0") or re.search(r"\(\s*[)\]]", normalized):
+        raise ValueError("명령 안의 수식과 함수 인수를 확인하세요.")
+    return normalized.replace("]", ")")
+
+
+def _plot_bound(source: str) -> str:
+    import numpy as np
+    from plot import _BOUND, _expression_tree, _value
+
+    if _BOUND.fullmatch(source):
+        return source
+    tree = _expression_tree(" ".join(_expression(source).split()))
+    constants = {"pi": np.pi, "e": np.e, "E": np.e}
+    try:
+        with np.errstate(all="ignore"):
+            value = float(_value(tree, constants, []))
+    except (ValueError, OverflowError) as exc:
+        raise ValueError("그래프 범위에는 실수 상수식을 입력하세요.") from exc
+    return repr(value)
+
+
+def _plot_cell(command: str, fields: list[str]) -> Cell:
+    from plot import _bounds
+
+    ranges = [_range(value) for value in fields[1:]]
+    axes = {variable: axis for (variable, _, _), axis in zip(ranges, "xy")}
+    if len(axes) != len(ranges) or "e" in axes:
+        raise ValueError("그래프 축에는 서로 다른 변수 이름을 입력하세요 (상수 e 제외).")
+    bounds = []
+    for (_, lower, upper), axis in zip(ranges, "xy"):
+        low, high = _plot_bound(lower), _plot_bound(upper)
+        _bounds(low, high, axis)
+        bounds.append((low, high))
+
+    lower, upper = bounds[0]
+    text = " ".join(_expression(fields[0], axes).split())
+    if command == "Plot3D":
+        y_lower, y_upper = bounds[1]
+        return Cell(kind="plot3d", text=text, lower=lower, upper=upper,
+                    y_lower=y_lower, y_upper=y_upper)
+    return Cell(kind="plot2d", text=text, lower=lower, upper=upper)
+
+
+def parse_command(source: str) -> Cell | None:
+    """Return an execution cell for a supported command, or None for ordinary input.
+
+    Raises ValueError for malformed recognized commands. Pass a math result to
+    Cell.evaluate(engine) and a plot result to plot.sample_plot(cell). Keep the
+    original source in the document cell for editing, saving, and re-execution.
+    """
+    match = _COMMAND.match(source)
+    if match is None:
+        return None
+    command = match[1]
+    fields = _arguments(source[match.end():].rstrip())
+    if len(fields) != _ARG_COUNTS[command]:
+        raise ValueError(f"{command} 명령에는 인수 {_ARG_COUNTS[command]}개가 필요합니다.")
+    if command in ("Plot", "Plot3D"):
+        return _plot_cell(command, fields)
+
+    text = _expression(fields[0])
+    if command == "Expand":
+        return Cell(text=text, operation=Operation.EXPAND.name)
+    if command == "D":
+        return Cell(text=text, operation=Operation.DIFFERENTIATE.name, variable=_variable(fields[1]))
+    if fields[1].startswith("{"):
+        variable, lower, upper = _range(fields[1])
+        return Cell(text=text, operation=Operation.DEFINITE_INTEGRAL.name, variable=variable,
+                    lower=_expression(lower), upper=_expression(upper))
+    return Cell(text=text, operation=Operation.INTEGRATE.name, variable=_variable(fields[1]))
