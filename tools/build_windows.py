@@ -71,6 +71,11 @@ def main():
     if args.dll.name.lower() != "whales_union_api.dll":
         parser.error("Provide the Release whales_union_api.dll.")
 
+    assets = ROOT / "ui" / "assets"
+    icon = assets / "icons" / "whales-union.ico"
+    if not icon.is_file():
+        parser.error(f"File not found: {icon}")
+
     version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
         parser.error("VERSION must be Major.Minor.Patch.")
@@ -86,10 +91,12 @@ def main():
             "--windowed", "--noupx", "--name", NAME,
             "--workpath", str(work / "work"), "--specpath", str(work),
             "--distpath", str(output), "--version-file", str(resource),
+            "--icon", str(icon),
             "--additional-hooks-dir", str(ROOT / "tools" / "pyinstaller_hooks"),
             "--exclude-module", "tkinter",
             "--paths", str(ROOT / "bindings" / "python"),
             "--add-binary", f"{args.dll.resolve()}:whales_union",
+            "--add-data", f"{assets}:assets",
             str(ROOT / "ui" / "main.py"),
         ],
         cwd=ROOT,
