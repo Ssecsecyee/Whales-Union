@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from PySide6.QtCore import QEvent, QModelIndex, QObject, QRegularExpression, Qt, QTimer
@@ -115,10 +116,12 @@ class SyntaxHighlighter(QSyntaxHighlighter):
 class CompletionController(QObject):
     """Own one completer and highlighter for a math editor; never execute input."""
 
-    def __init__(self, editor: QPlainTextEdit, *, commands: bool):
+    def __init__(self, editor: QPlainTextEdit, *, commands: bool,
+                 tab_reserved: Callable[[], bool] | None = None):
         super().__init__(editor)
         self.editor = editor
         self.commands = commands
+        self.tab_reserved = tab_reserved
         self.composing = False
         self.model = QStandardItemModel(self)
         self.completer = QCompleter(self.model, self)
@@ -234,9 +237,16 @@ class CompletionController(QObject):
         key = event.key()
         modifiers = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
         popup_visible = self.popup.isVisible()
-        accept_key = modifiers == Qt.KeyboardModifier.NoModifier and key in (*_ENTER, Qt.Key.Key_Tab)
+        reserved_tab = (key == Qt.Key.Key_Tab and modifiers == Qt.KeyboardModifier.NoModifier
+                        and self.tab_reserved is not None and self.tab_reserved())
+        accept_key = (modifiers == Qt.KeyboardModifier.NoModifier
+                      and key in (*_ENTER, Qt.Key.Key_Tab) and not reserved_tab)
         escape_key = modifiers == Qt.KeyboardModifier.NoModifier and key == Qt.Key.Key_Escape
         if kind == QEvent.Type.ShortcutOverride:
+            if popup_visible and reserved_tab:
+                self.dismiss()
+                event.accept()
+                return True
             if popup_visible and (accept_key or escape_key):
                 event.accept()
                 return True
@@ -277,14 +287,18 @@ class CompletionController(QObject):
         return False
 
 
-def attach(editor: QPlainTextEdit, *, enabled: bool = True, commands: bool = True) -> CompletionController | None:
+def attach(editor: QPlainTextEdit, *, enabled: bool = True, commands: bool = True,
+           tab_reserved: Callable[[], bool] | None = None) -> CompletionController | None:
     """Attach once to an expression editor; use enabled=False for a plain text cell.
 
     Use commands=False for a legacy graph editor with native function syntax.
+    A tab_reserved callback can preserve an editor's active template navigation.
     The returned controller is owned by the editor and can be dismissed before
     external UI actions. No changes to the editor's keyPressEvent are required.
     """
     if not enabled:
         return None
     controller = editor.findChild(CompletionController)
-    return controller if controller is not None else CompletionController(editor, commands=commands)
+    return controller if controller is not None else CompletionController(
+        editor, commands=commands, tab_reserved=tab_reserved,
+    )

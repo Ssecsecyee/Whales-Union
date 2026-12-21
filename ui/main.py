@@ -206,7 +206,8 @@ class CellWidget(QFrame):
         control_layout.addStretch()
         self.layout.addWidget(self.controls)
 
-        self.editor = QPlainTextEdit(cell.text) if cell.kind == "text" else ExpressionEditor(cell.text)
+        self.editor = (QPlainTextEdit(cell.text) if cell.kind == "text" else
+                       ExpressionEditor(cell.text, commands=cell.kind == "math"))
         if isinstance(self.editor, ExpressionEditor):
             self.editor.execute_requested.connect(self.execute_requested)
             self.editor.execute_all_requested.connect(self.execute_all_requested)
@@ -232,6 +233,7 @@ class CellWidget(QFrame):
         self.update_controls()
         self.details_button.toggled.connect(self.update_controls)
         self.render_output()
+        self.input_values = self.current_input()
         self.editor.textChanged.connect(self.update_input)
         self.operation.currentIndexChanged.connect(self.update_input)
         for widget in (self.variable, self.lower, self.upper, self.y_lower, self.y_upper):
@@ -263,14 +265,18 @@ class CellWidget(QFrame):
         for widget in (self.lower_label, self.lower, self.upper_label, self.upper):
             widget.setVisible(self.is_plot or operation == Operation.DEFINITE_INTEGRAL)
 
+    def current_input(self):
+        return (self.editor.toPlainText(), self.operation.currentData(), self.variable.text(),
+                self.lower.text(), self.upper.text(), self.y_lower.text(), self.y_upper.text())
+
     def update_input(self):
-        self.cell.text = self.editor.toPlainText()
-        self.cell.operation = self.operation.currentData()
-        self.cell.variable = self.variable.text()
-        self.cell.lower = self.lower.text()
-        self.cell.upper = self.upper.text()
-        self.cell.y_lower = self.y_lower.text()
-        self.cell.y_upper = self.y_upper.text()
+        values = self.current_input()
+        # Syntax highlighting can notify textChanged without changing the source.
+        if values == self.input_values:
+            return
+        self.input_values = values
+        (self.cell.text, self.cell.operation, self.cell.variable, self.cell.lower,
+         self.cell.upper, self.cell.y_lower, self.cell.y_upper) = values
         self.cell.plot_ready = False
         self.cell.output = None
         self.update_controls()
