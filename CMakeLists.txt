@@ -9,7 +9,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 include(CTest)
 include(cmake/WhalesUnionSymEngine.cmake)
 
-foreach(component IN ITEMS core rules)
+foreach(component IN ITEMS core rules api)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${component}/CMakeLists.txt")
         add_subdirectory("${component}")
     endif()
