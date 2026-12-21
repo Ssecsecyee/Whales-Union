@@ -205,7 +205,7 @@ class CompletionQtTests(unittest.TestCase):
         window.show()
         window.activateWindow()
         first = window.cells[0]
-        controller = attach(first.editor)
+        controller = first.editor.completion
         first.editor.setFocus()
         self.app.processEvents()
 

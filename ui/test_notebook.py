@@ -19,6 +19,7 @@ from main import NotebookWindow, math_html
 from notebook import Cell, CellGroup, load, load_document
 from formula import FormulaLabel, to_mathtext
 from editor import TEMPLATES
+from completion import CompletionController
 
 
 class NotebookTests(unittest.TestCase):
@@ -45,6 +46,13 @@ class NotebookTests(unittest.TestCase):
         while self.window.worker is not None and elapsed.elapsed() < 10000:
             QTest.qWait(10)
         self.assertIsNone(self.window.worker)
+
+    def test_runtime_brand_icon(self):
+        icon = self.window.windowIcon()
+        self.assertFalse(icon.isNull())
+        for size in (16, 32, 64, 256):
+            with self.subTest(size=size):
+                self.assertFalse(icon.pixmap(size, size).isNull())
 
     def test_math_templates_cursor_slots_and_native_undo(self):
         window = self.window
@@ -108,6 +116,89 @@ class NotebookTests(unittest.TestCase):
             path = Path(directory) / "template.wun"
             self.assertTrue(window.write_path(path))
             self.assertEqual(load(path)[0].text, source)
+
+    def test_integrated_completion_reserves_template_tab_and_preserves_undo(self):
+        window = self.window
+        editor = window.cells[0].editor
+        controller = editor.completion
+        editor.insert_template(TEMPLATES["미분"][0])
+        QTest.keyClicks(editor, "Si")
+        QTest.qWait(30)
+        self.assertTrue(controller.popup.isVisible())
+        self.assertIn("Sin[expr]", controller.popup.currentIndex().data())
+        QTest.keyClick(editor, Qt.Key.Key_Tab)
+        self.assertEqual(editor.textCursor().selectedText(), "x")
+        self.assertEqual(editor.toPlainText(), "D[Si,x]")
+        self.assertFalse(controller.popup.isVisible())
+        QTest.keyClick(editor, Qt.Key.Key_Backtab)
+        self.assertEqual(editor.textCursor().selectedText(), "Si")
+        QTest.keyClicks(editor, "Co")
+        QTest.qWait(30)
+        QTest.keyClick(editor, Qt.Key.Key_Return)
+        self.assertEqual(editor.toPlainText(), "D[Cos[],x]")
+        self.assertTrue(editor.active_template_slot())
+        QTest.keyClick(editor, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(editor.toPlainText(), "D[Co,x]")
+        QTest.keyClick(editor, Qt.Key.Key_Y, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(editor.toPlainText(), "D[Cos[],x]")
+
+        editor.setPlainText("")
+        editor.insert_template(TEMPLATES["미분"][0])
+        QTest.keyClicks(editor, "Si")
+        QTest.qWait(30)
+        QTest.keyClick(editor, Qt.Key.Key_Return)
+        QTest.keyClicks(editor, "x")
+        window.set_theme(True)
+        self.app.processEvents()
+        self.assertTrue(editor.active_template_slot())
+        QTest.keyClick(editor, Qt.Key.Key_Tab)
+        self.assertEqual(editor.textCursor().selectedText(), "x")
+        QTest.keyClick(editor, Qt.Key.Key_Tab)
+        self.assertEqual(editor.toPlainText(), "D[Sin[x],x]")
+        QTest.keyClick(editor, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+        self.wait_for_engine()
+        self.assertEqual(window.cells[0].cell.output.expression, "cos(x)")
+        self.assertEqual(len(window.cells), 2)
+
+    def test_integrated_completion_modes_and_theme_keep_saved_results(self):
+        window = self.window
+        window.reset_document([Cell(text="Factor[x^2-1]"), Cell(text="Solve[x^2=1,x]"),
+                               Cell(kind="plot2d", text="sin(x)"), Cell(kind="text", text="Plot")])
+        factor, solve, legacy, note = window.cells
+        self.assertTrue(factor.editor.completion.commands)
+        self.assertTrue(solve.editor.completion.commands)
+        self.assertFalse(legacy.editor.completion.commands)
+        self.assertIsNone(note.editor.findChild(CompletionController))
+        window.run_all()
+        self.wait_for_engine()
+        self.assertEqual(factor.cell.output.status, "OK")
+        self.assertEqual(solve.cell.output.roots, ["-1", "1"])
+        self.assertTrue(legacy.cell.plot_ready)
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "completion.wun"
+            self.assertTrue(window.write_path(path))
+            expected = load(path)
+            window.set_theme(not window.dark)
+            self.app.processEvents()
+            self.assertEqual([widget.cell for widget in window.cells], expected)
+            self.assertFalse(window.dirty)
+
+        legacy.editor.setPlainText("")
+        legacy.editor.setFocus()
+        QTest.keyClicks(legacy.editor, "Pl")
+        QTest.qWait(30)
+        self.assertFalse(legacy.editor.completion.popup.isVisible())
+        legacy.editor.setPlainText("")
+        QTest.keyClicks(legacy.editor, "si")
+        QTest.qWait(30)
+        self.assertTrue(legacy.editor.completion.popup.isVisible())
+        QTest.keyClick(legacy.editor, Qt.Key.Key_Tab)
+        self.assertEqual(legacy.editor.toPlainText(), "sin()")
+        QTest.keyClicks(legacy.editor, "x")
+        window.run_selected()
+        self.wait_for_engine()
+        self.assertTrue(legacy.cell.plot_ready)
 
     def test_input_preview_debounced_selected_and_safe(self):
         window = self.window

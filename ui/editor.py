@@ -7,6 +7,7 @@ import re
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import QPlainTextEdit
+from completion import attach
 
 
 # Delimiters are template metadata; only the text between them enters the document.
@@ -30,17 +31,20 @@ class ExpressionEditor(QPlainTextEdit):
     execute_requested = Signal()
     execute_all_requested = Signal()
 
-    def __init__(self, text: str = ""):
+    def __init__(self, text: str = "", *, commands: bool = True):
         super().__init__(text)
         self.slots: list[tuple[int, int]] = []
         self.slot_index = 0
         self.template_end = 0
+        self.slot_source = ""
         self.tracking_ime = False
         self.document().contentsChange.connect(self.track_slots)
+        self.completion = attach(self, commands=commands, tab_reserved=self.active_template_slot)
 
     def insert_template(self, template: str):
         if self.isReadOnly():
             return
+        self.completion.dismiss()
         cursor = self.textCursor()
         position = cursor.selectionStart()
         selected = cursor.selectedText().replace("\u2029", "\n")
@@ -67,11 +71,16 @@ class ExpressionEditor(QPlainTextEdit):
         self.slots = ranges
         self.template_end = position + _length(suffix)
         self.slot_index = 1 if selected else 0
+        self.slot_source = self.toPlainText()
         self.select_slot()
 
     def track_slots(self, position: int, removed: int, added: int):
         if not self.slots or self.tracking_ime:
             return
+        source = self.toPlainText()
+        if source == self.slot_source:
+            return
+        self.slot_source = source
         start, end = self.slots[self.slot_index]
         if position < start or position + removed > end:
             self.slots.clear()
@@ -116,13 +125,17 @@ class ExpressionEditor(QPlainTextEdit):
             cursor.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
         self.setTextCursor(cursor)
 
-    def move_slot(self, direction: int) -> bool:
+    def active_template_slot(self) -> bool:
         if not self.slots or self.isReadOnly():
             return False
         start, end = self.slots[self.slot_index]
         cursor = self.textCursor()
-        if not start <= cursor.selectionStart() <= cursor.selectionEnd() <= end:
-            self.slots.clear()
+        return start <= cursor.selectionStart() <= cursor.selectionEnd() <= end
+
+    def move_slot(self, direction: int) -> bool:
+        if not self.active_template_slot():
+            if not self.isReadOnly():
+                self.slots.clear()
             return False
         self.slot_index = max(0, self.slot_index + direction)
         self.select_slot()
