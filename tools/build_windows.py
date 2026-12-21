@@ -104,9 +104,9 @@ def main():
     )
     app = output / NAME
     copy_notices(app / "licenses", notices)
-    example = ROOT / "ui" / "examples" / "graphs.wun"
-    if example.is_file():
-        shutil.copyfile(example, app / "graphs.wun")
+    for example in sorted((ROOT / "ui" / "examples").glob("*.wun")):
+        if example.is_file():
+            shutil.copyfile(example, app / example.name)
     archive = shutil.make_archive(str(output), "zip", root_dir=output, base_dir=NAME)
     print(f"App: {app / (NAME + '.exe')}", flush=True)
     print(f"Archive: {archive}", flush=True)
