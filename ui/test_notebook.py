@@ -97,6 +97,48 @@ class NotebookTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load(path)
 
+    def test_batched_results_and_lazy_steps(self):
+        window = self.window
+        window.reset_document([Cell(text="(x+1)^2") for _ in range(18)])
+        window.run_all()
+        self.assertFalse(window.save_action.isEnabled())
+        self.wait_for_engine()
+        self.assertFalse(window.pending_results)
+        self.assertTrue(window.save_action.isEnabled())
+        self.assertTrue(all(widget.cell.output.steps for widget in window.cells))
+        self.assertTrue(all(widget.steps_box is None for widget in window.cells))
+
+        first = window.cells[0]
+        first.steps_button.click()
+        self.assertFalse(first.steps_box.isHidden())
+        self.assertEqual(first.steps_box.layout().count(), 2 * len(first.cell.output.steps))
+        steps_box = first.steps_box
+        first.steps_button.click()
+        self.assertTrue(steps_box.isHidden())
+        expected_outputs = [widget.cell.output for widget in window.cells]
+        window.run_all()
+        self.wait_for_engine()
+        self.assertEqual([widget.cell.output for widget in window.cells], expected_outputs)
+        self.assertIs(first.steps_box, steps_box)
+        self.assertTrue(steps_box.isHidden())
+
+        window.select_cell(first)
+        window.run_selected()
+        self.wait_for_engine()
+        self.assertTrue(first.steps_button.isChecked())
+        self.assertFalse(steps_box.isHidden())
+        first.editor.setPlainText("x+3")
+        self.assertIsNone(first.cell.output)
+        self.assertIsNone(first.steps_button)
+        self.assertTrue(first.output_box.isHidden())
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "steps.wun"
+            self.assertTrue(window.write_path(path))
+            self.assertTrue(window.open_path(path))
+            self.assertEqual([widget.cell.output for widget in window.cells], [None, *expected_outputs[1:]])
+            self.assertTrue(all(widget.steps_box is None for widget in window.cells))
+
 
 if __name__ == "__main__":
     unittest.main()

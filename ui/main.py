@@ -9,7 +9,7 @@ import sys
 from copy import deepcopy
 from pathlib import Path
 
-from PySide6.QtCore import QIODevice, QSaveFile, Qt, QThread, Signal
+from PySide6.QtCore import QIODevice, QSaveFile, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QAction, QCloseEvent, QFont, QKeySequence, QPalette, QColor
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
@@ -148,6 +148,10 @@ class CellWidget(QFrame):
         self.output_layout.setContentsMargins(0, 5, 0, 0)
         self.output_layout.setSpacing(7)
         self.layout.addWidget(self.output_box)
+        self.output_box.hide()
+        self.rendered_output: Output | None = None
+        self.steps_button: QPushButton | None = None
+        self.steps_box: QWidget | None = None
         self.controls.setVisible(cell.kind == "math")
         self.update_controls()
         self.render_output()
@@ -188,18 +192,34 @@ class CellWidget(QFrame):
         self.editor.setReadOnly(busy)
         self.controls.setEnabled(not busy)
 
-    def render_output(self):
+    def begin_run(self):
+        self.state.setText("실행 대기 · 이전 결과" if self.cell.output is not None else "실행 대기")
+
+    def render_output(self, *, expand_steps=False):
+        output = self.cell.output
+        is_error = output is not None and (output.error or output.status in ("INVALID_REQUEST", "ENGINE_ERROR", "INTERNAL_ERROR"))
+        self.state.setText("" if output is None else "평가 완료")
+        if is_error:
+            self.state.setText("오류")
+        if output == self.rendered_output:
+            if expand_steps and self.steps_button is not None:
+                self.steps_button.setChecked(True)
+            return
+
+        self.output_box.hide()
         while self.output_layout.count():
             item = self.output_layout.takeAt(0)
-            item.widget().deleteLater()
-        output = self.cell.output
-        self.output_box.setVisible(output is not None)
-        self.state.setText("" if output is None else "평가 완료")
+            widget = item.widget()
+            widget.hide()
+            widget.deleteLater()
+        self.rendered_output = output
+        self.steps_button = None
+        self.steps_box = None
         if output is None:
             return
-        if output.error or output.status in ("INVALID_REQUEST", "ENGINE_ERROR", "INTERNAL_ERROR"):
-            self.state.setText("오류")
+        if is_error:
             self.output_layout.addWidget(label(output.error or output.status, "error"))
+            self.output_box.show()
             return
 
         self.output_layout.addWidget(label("결과", "section"))
@@ -223,10 +243,29 @@ class CellWidget(QFrame):
             for condition in output.conditions:
                 self.output_layout.addWidget(label(condition))
         if output.steps:
-            self.output_layout.addWidget(label("풀이 단계", "section"))
-            for index, step in enumerate(output.steps, 1):
-                self.output_layout.addWidget(label(f"{index}. {step['rule_id']}", "muted"))
-                self.output_layout.addWidget(label(math_html(step["before"]) + " → " + math_html(step["after"]), "step", rich=True))
+            self.steps_button = QPushButton(f"▸ 풀이 단계 {len(output.steps)}개")
+            self.steps_button.setObjectName("copy")
+            self.steps_button.setCheckable(True)
+            self.steps_button.toggled.connect(self.toggle_steps)
+            self.output_layout.addWidget(self.steps_button, alignment=Qt.AlignmentFlag.AlignLeft)
+            if expand_steps:
+                self.steps_button.setChecked(True)
+        self.output_box.show()
+
+    def toggle_steps(self, expanded: bool):
+        steps = self.rendered_output.steps
+        self.steps_button.setText(f"{'▾' if expanded else '▸'} 풀이 단계 {len(steps)}개")
+        if expanded and self.steps_box is None:
+            self.steps_box = QWidget()
+            layout = QVBoxLayout(self.steps_box)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(7)
+            for index, step in enumerate(steps, 1):
+                layout.addWidget(label(f"{index}. {step['rule_id']}", "muted"))
+                layout.addWidget(label(math_html(step["before"]) + " → " + math_html(step["after"]), "step", rich=True))
+            self.output_layout.addWidget(self.steps_box)
+        if self.steps_box is not None:
+            self.steps_box.setVisible(expanded)
 
 
 class NotebookWindow(QMainWindow):
@@ -238,6 +277,11 @@ class NotebookWindow(QMainWindow):
         self.path: Path | None = None
         self.dirty = False
         self.worker: EngineThread | None = None
+        self.pending_results: list[tuple[int, Output]] = []
+        self.engine_finished = False
+        self.result_timer = QTimer(self)
+        self.result_timer.setSingleShot(True)
+        self.result_timer.timeout.connect(self.flush_results)
         self.dark = False
         self.resize(1120, 780)
         self.setMinimumSize(680, 500)
@@ -443,14 +487,12 @@ class NotebookWindow(QMainWindow):
             return
         requests = [(index, deepcopy(self.cells[index].cell)) for index in indices]
         self.worker = EngineThread(requests, self.library, self)
+        self.engine_finished = False
         self.worker.started_cell.connect(self.cell_started)
         self.worker.evaluated.connect(self.cell_finished)
         self.worker.finished.connect(self.run_finished)
         for index in indices:
-            widget = self.cells[index]
-            widget.cell.output = None
-            widget.render_output()
-            widget.state.setText("실행 대기")
+            self.cells[index].begin_run()
         for widget in self.cells:
             widget.set_busy(True)
         self.update_actions()
@@ -458,16 +500,39 @@ class NotebookWindow(QMainWindow):
         self.worker.start()
 
     def cell_started(self, index: int):
-        self.cells[index].state.setText("실행 중…")
+        widget = self.cells[index]
+        widget.state.setText("실행 중… · 이전 결과" if widget.cell.output is not None else "실행 중…")
         self.statusBar().showMessage(f"셀 {index + 1} 실행 중…")
 
     def cell_finished(self, index: int, output: Output):
-        widget = self.cells[index]
-        widget.cell.output = output
-        widget.render_output()
-        self.mark_dirty()
+        self.pending_results.append((index, output))
+        if not self.result_timer.isActive():
+            self.result_timer.start(10)
 
     def run_finished(self):
+        self.engine_finished = True
+        self.result_timer.stop()
+        self.flush_results()
+
+    def flush_results(self):
+        # Coalesce queued results, then return control to Qt between bounded batches.
+        limit = 16
+        if all(self.cells[index].rendered_output == output for index, output in self.pending_results):
+            limit = len(self.pending_results)
+        batch = self.pending_results[:limit]
+        del self.pending_results[:len(batch)]
+        if batch:
+            expand_steps = len(self.worker.requests) == 1
+            for index, output in batch:
+                widget = self.cells[index]
+                widget.cell.output = output
+                widget.render_output(expand_steps=expand_steps)
+        if self.pending_results:
+            self.result_timer.start(0)
+        elif self.engine_finished:
+            self.finish_execution()
+
+    def finish_execution(self):
         self.worker.deleteLater()
         self.worker = None
         for widget in self.cells:
