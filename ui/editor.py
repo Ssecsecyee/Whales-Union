@@ -6,8 +6,11 @@ import re
 
 from PySide6.QtCore import QEvent, QPointF, Qt, Signal
 from PySide6.QtGui import QPainter, QPalette, QPen, QPolygonF, QTextCursor
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QFrame, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+)
 from completion import attach
+from fraction import _unwrap
 from structured_input import DIRECT_INPUTS, direct_source
 
 
@@ -164,11 +167,35 @@ class ExpressionEditor(QPlainTextEdit):
         super().keyPressEvent(event)
 
 
+class DirectField(QLineEdit):
+    metrics_changed = Signal()
+
+    def __init__(self, text: str):
+        super().__init__(text)
+        self.preedit = ""
+        self.textChanged.connect(self.metrics_changed)
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.FontChange:
+            self.metrics_changed.emit()
+
+    def inputMethodEvent(self, event):
+        self.preedit = event.preeditString()
+        super().inputMethodEvent(event)
+        self.metrics_changed.emit()
+
+    def preferred_width(self, maximum: int) -> int:
+        metrics = self.fontMetrics()
+        text = self.text() + self.preedit or self.placeholderText()
+        return min(maximum, max(metrics.horizontalAdvance("00"), metrics.horizontalAdvance(text)) + 8)
+
+
 class RadicalInput(QWidget):
     def __init__(self, field: QLineEdit):
         super().__init__()
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(22, 4, 0, 0)
+        layout.setContentsMargins(15, 3, 0, 0)
         layout.addWidget(field)
 
     def paintEvent(self, event):
@@ -178,8 +205,8 @@ class RadicalInput(QWidget):
         painter.setPen(QPen(self.palette().color(QPalette.ColorRole.WindowText), 1.2))
         mid = self.height() * .57
         painter.drawPolyline(QPolygonF([
-            QPointF(1, mid), QPointF(5, mid - 3), QPointF(10, self.height() - 4),
-            QPointF(20, 2), QPointF(self.width() - 1, 2),
+            QPointF(1, mid), QPointF(4, mid - 2), QPointF(8, self.height() - 3),
+            QPointF(14, 1), QPointF(self.width() - 1, 1),
         ]))
         painter.end()
 
@@ -193,16 +220,17 @@ class DirectEditor(QWidget):
     def __init__(self, mode: str, parts: tuple[str, ...]):
         super().__init__()
         self.mode = mode
-        self.fields = tuple(QLineEdit(part) for part in parts)
+        self.fields = tuple(DirectField(part) for part in parts)
+        self.base_delimiters = ()
         for field, title in zip(self.fields, DIRECT_INPUTS[mode][1]):
             field.setObjectName("directPart")
-            field.setPlaceholderText(title)
+            field.setPlaceholderText("수식" if mode == "root" else title)
             field.setAccessibleName(title)
             field.setAlignment(Qt.AlignmentFlag.AlignCenter)
             field.installEventFilter(self)
             field.textEdited.connect(self.emit_source)
         fields = QWidget()
-        fields.setMaximumWidth(440 if mode == "fraction" else 320)
+        fields.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         if mode == "fraction":
             layout = QVBoxLayout(fields)
             layout.addWidget(self.fields[0])
@@ -213,24 +241,49 @@ class DirectEditor(QWidget):
             if mode == "root":
                 layout.addWidget(RadicalInput(self.fields[0]))
             else:
-                fields.setMinimumHeight(48)
-                fields.setMaximumWidth(250)
-                self.fields[0].setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                base = QHBoxLayout()
+                base.setContentsMargins(0, 8, 0, 0)
+                base.setSpacing(0)
+                self.base_delimiters = (QLabel("("), QLabel(")"))
+                for delimiter in self.base_delimiters:
+                    delimiter.setObjectName("directDelimiter")
+                    delimiter.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+                    delimiter.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
+                base.addWidget(self.base_delimiters[0])
+                base.addWidget(self.fields[0])
+                base.addWidget(self.base_delimiters[1])
                 self.fields[1].setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
                 self.fields[1].setObjectName("directExponent")
-                self.fields[1].setMaximumWidth(112)
-                layout.addWidget(self.fields[0], 2, Qt.AlignmentFlag.AlignBottom)
-                layout.addWidget(self.fields[1], 1, Qt.AlignmentFlag.AlignTop)
+                layout.addLayout(base)
+                layout.addWidget(self.fields[1], alignment=Qt.AlignmentFlag.AlignTop)
         layout.setSpacing(2)
         layout.setContentsMargins(0, 0, 0, 0)
         self.text_button = QPushButton("텍스트 편집")
-        self.text_button.setObjectName("pageCommand")
+        self.text_button.setObjectName("directTextCommand")
         self.text_button.clicked.connect(self.return_to_text)
         row = QHBoxLayout(self)
         row.setContentsMargins(4, 0, 0, 0)
-        row.addWidget(fields, 1)
-        row.addWidget(self.text_button, alignment=Qt.AlignmentFlag.AlignTop)
+        row.addWidget(fields)
         row.addStretch()
+        row.addWidget(self.text_button, alignment=Qt.AlignmentFlag.AlignTop)
+        for field in self.fields:
+            field.metrics_changed.connect(self.fit_fields)
+        self.fit_fields()
+
+    def fit_fields(self):
+        widths = [field.preferred_width(96 if index == 1 and self.mode == "power" else 224)
+                  for index, field in enumerate(self.fields)]
+        if self.mode == "fraction":
+            widths = [max(widths)] * len(widths)
+        for field, width in zip(self.fields, widths):
+            if field.minimumWidth() != width:
+                field.setFixedWidth(width)
+        if self.base_delimiters:
+            base = self.fields[0].text().strip()
+            atomic = re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*|[0-9]+", base)
+            needs_grouping = bool(base and not atomic and _unwrap(base) == base)
+            for delimiter in self.base_delimiters:
+                delimiter.setVisible(needs_grouping)
 
     def emit_source(self):
         self.changed.emit(direct_source(self.mode, tuple(field.text() for field in self.fields)))

@@ -9,6 +9,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QInputMethodEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -19,6 +20,61 @@ from structured_input import direct_fields
 
 
 class FractionTests(unittest.TestCase):
+    def test_direct_geometry_tracks_text_without_changing_source(self):
+        app = QApplication.instance() or QApplication([])
+        window = NotebookWindow()
+        window.show()
+        try:
+            sources = ["(x^2+1)/(x-1)", "sqrt(x+1)", "(x+1)^(1/2)"]
+            window.reset_document([Cell(text=source) for source in sources])
+            for widget, mode in zip(window.cells, ("fraction", "root", "power")):
+                window.focus_cell_editor(widget)
+                window.direct_actions[mode].trigger()
+            app.processEvents()
+            fraction, root, power = [widget.direct_editor for widget in window.cells]
+            self.assertEqual([widget.cell.text for widget in window.cells], sources)
+            self.assertEqual(fraction.fields[0].width(), fraction.fields[1].width())
+            self.assertLess(fraction.fields[0].width(), 140)
+            self.assertLess(root.fields[0].width(), 140)
+            self.assertTrue(all(delimiter.isVisible() for delimiter in power.base_delimiters))
+            base, exponent = power.fields
+            base_pos = base.mapTo(power, base.rect().topLeft())
+            exponent_pos = exponent.mapTo(power, exponent.rect().topLeft())
+            self.assertLess(base_pos.x(), 30)
+            self.assertLess(exponent_pos.y(), base_pos.y())
+            self.assertLess(exponent_pos.x() - base_pos.x() - base.width(), 22)
+            self.assertEqual(base.text(), "x+1")
+            base.selectAll()
+            QTest.keyClicks(base, "x")
+            self.assertTrue(all(delimiter.isHidden() for delimiter in power.base_delimiters))
+            self.assertEqual(window.cells[2].cell.text, "(x)^(1/2)")
+
+            field = root.fields[0]
+            field.setFocus()
+            field.setCursorPosition(len(field.text()))
+            width = field.width()
+            app.sendEvent(field, QInputMethodEvent("입력중인문자", []))
+            self.assertGreater(field.width(), width)
+            self.assertEqual(window.cells[1].cell.text, sources[1])
+            app.sendEvent(field, QInputMethodEvent("", []))
+            self.assertEqual(field.width(), width)
+            field.selectAll()
+            QTest.keyClicks(field, "x+" * 100 + "x")
+            self.assertEqual(field.width(), 224)
+            self.assertEqual(field.cursorPosition(), len(field.text()))
+
+            window.resize(680, 540)
+            window.set_theme(True)
+            app.processEvents()
+            for editor in (fraction, root, power):
+                button = editor.text_button
+                self.assertTrue(editor.rect().contains(button.mapTo(editor, button.rect().bottomRight())))
+        finally:
+            window.dirty = False
+            window.close()
+            window.deleteLater()
+            app.processEvents()
+
     def test_root_and_power_source_boundaries(self):
         for mode, source, expected in (
             ("root", "sqrt(x^2+1)", ("x^2+1",)),

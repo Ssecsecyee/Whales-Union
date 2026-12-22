@@ -653,9 +653,10 @@ class NotebookWindow(QMainWindow):
                             border-bottom: 1px solid transparent; padding: 2px 0; }
             QPlainTextEdit#expression { font: 17px 'Consolas'; }
             QPlainTextEdit#note { font-size: 15px; }
-            QLineEdit#directPart { font: 17px 'Consolas'; border-bottom-color: transparent; }
-            QLineEdit#directExponent { font: 13px 'Consolas'; border-bottom-color: transparent; }
-            QLineEdit#directPart:focus, QLineEdit#directExponent:focus { border-bottom-color: $line; }
+            QLineEdit#directPart, QLabel#directDelimiter { font: 17px 'Consolas'; }
+            QLineEdit#directExponent { font: 13px 'Consolas'; }
+            QLineEdit#directPart, QLineEdit#directExponent { border: 0; padding: 1px 3px; border-radius: 2px; }
+            QLineEdit#directPart:focus, QLineEdit#directExponent:focus { border: 0; background: $hover; }
             QFrame#directRule { background: $accent; }
             QLineEdit, QComboBox { background: $paper; color: $text; border: 0;
                                   border-bottom: 1px solid $line; padding: 3px 5px; }
@@ -676,6 +677,13 @@ class NotebookWindow(QMainWindow):
             QPushButton#cellRail[selected='true'] { border-left: 2px solid $accent; }
             QPushButton#cellNumber, QPushButton#copy, QPushButton#pageCommand {
                 background: transparent; border: 0; color: $muted; padding: 2px 4px; text-align: left;
+            }
+            QPushButton#directTextCommand {
+                background: transparent; border: 1px solid transparent; color: $muted;
+                font-size: 12px; padding: 2px 4px;
+            }
+            QPushButton#directTextCommand:hover, QPushButton#directTextCommand:focus {
+                background: $hover; border-color: $line;
             }
             QPushButton#cellNumber:hover, QPushButton#copy:hover, QPushButton#pageCommand:hover,
             QPushButton#cellNumber:focus, QPushButton#copy:focus, QPushButton#pageCommand:focus { background: $hover; }
