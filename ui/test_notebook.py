@@ -14,7 +14,7 @@ import numpy as np
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt, QElapsedTimer
-from PySide6.QtGui import QInputMethodEvent, QTextCursor
+from PySide6.QtGui import QFont, QInputMethodEvent, QTextCursor
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QToolButton
 
@@ -32,6 +32,7 @@ class NotebookTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
         cls.app.setStyle("Fusion")
+        cls.app.setFont(QFont("Malgun Gothic", 10))
 
     def setUp(self):
         self.window = NotebookWindow()
@@ -231,28 +232,85 @@ class NotebookTests(unittest.TestCase):
         QTest.qWait(320)
         self.assertIsNone(window.preview_panel)
 
-    def test_ribbon_shared_actions_and_compact_layout(self):
+    def test_command_bar_shared_actions_and_compact_layout(self):
         window = self.window
         window.resize(1320, 800)
         self.app.processEvents()
-        self.assertEqual(window.ribbon.columns, 4)
+        height = window.command_bar.height()
+        actions = (window.new_action, window.open_action, window.save_action, window.math_action,
+                   window.text_action, window.graph_action, window.run_action, window.all_action)
+        buttons = {action: window.command_bar.widgetForAction(action) for action in actions}
+        self.assertTrue(all(button.isVisible() for button in buttons.values()))
         window.resize(680, 560)
         self.app.processEvents()
-        self.assertEqual(window.ribbon.columns, 2)
-        buttons = {button.defaultAction(): button for button in window.ribbon.findChildren(QToolButton)}
-        for button in buttons.values():
-            self.assertTrue(button.isVisible())
-            for corner in (button.rect().topLeft(), button.rect().bottomRight()):
-                self.assertTrue(window.ribbon.rect().contains(button.mapTo(window.ribbon, corner)))
+        self.assertEqual(window.command_bar.height(), height)
+        for action, button in buttons.items():
+            self.assertIsInstance(button, QToolButton)
+            self.assertIs(button.defaultAction(), action)
+            if button.isVisible():
+                for corner in (button.rect().topLeft(), button.rect().bottomRight()):
+                    self.assertTrue(window.command_bar.rect().contains(button.mapTo(window.command_bar, corner)))
+        if any(not button.isVisible() for button in buttons.values()):
+            # Offscreen font metrics can require Qt's native overflow menu.
+            extension = window.command_bar.findChild(QToolButton, "qt_toolbar_ext_button")
+            self.assertTrue(extension.isVisible())
+        menu_actions = [item for entry in window.menuBar().actions() for item in entry.menu().actions()]
+        for action in (*actions[:5], *actions[6:], window.plot2d_action, window.plot3d_action, window.theme_action):
+            self.assertIn(action, menu_actions)
+        self.assertEqual(window.graph_action.menu().actions(), [window.plot2d_action, window.plot3d_action])
+        window.resize(1320, 800)
+        self.app.processEvents()
         buttons[window.text_action].click()
         self.assertEqual(window.active.cell.kind, "text")
         self.assertFalse(buttons[window.run_action].isEnabled())
         window.cells[0].cell_rail.click()
         self.assertIs(window.active, window.cells[0])
         self.assertTrue(buttons[window.run_action].isEnabled())
-        buttons[window.theme_action].click()
+        window.theme_action.trigger()
         self.assertTrue(window.dark)
         self.assertTrue(window.theme_action.isChecked())
+
+    def test_input_height_follows_lines_and_width(self):
+        window = self.window
+        editor = window.cells[0].editor
+        self.assertTrue(editor.hasFocus())
+        height = editor.height()
+        editor.setPlainText("x+1\nx+2\nx+3")
+        self.app.processEvents()
+        self.assertGreater(editor.height(), height)
+        self.assertEqual(editor.verticalScrollBar().maximum(), 0)
+        editor.setPlainText("x\n" * 20)
+        self.app.processEvents()
+        tall_height = editor.height()
+        self.assertGreater(editor.verticalScrollBar().maximum(), 0)
+        editor.setPlainText("x\n" * 40)
+        self.app.processEvents()
+        self.assertEqual(editor.height(), tall_height)
+        editor.setPlainText("x")
+        self.app.processEvents()
+        self.assertEqual(editor.height(), height)
+
+        window.resize(1320, 800)
+        self.app.processEvents()
+        source = "x" * 240
+        editor.setPlainText(source)
+        self.app.processEvents()
+        wide_height = editor.height()
+        window.resize(680, 560)
+        self.app.processEvents()
+        self.assertGreater(editor.height(), wide_height)
+        self.assertEqual(editor.toPlainText(), source)
+
+        window.text_action.trigger()
+        note = window.active.editor
+        self.app.processEvents()
+        note_height = note.height()
+        note.setPlainText("첫 줄\n둘째 줄")
+        self.app.processEvents()
+        self.assertGreater(note.height(), note_height)
+        note.setPlainText("")
+        self.app.processEvents()
+        self.assertEqual(note.height(), note_height)
 
     def test_cell_group_fold_execution_and_save(self):
         window = self.window
@@ -342,7 +400,7 @@ class NotebookTests(unittest.TestCase):
         self.assertEqual(window.cells[3].cell.text, "Plot[Sin[x],{x,-Pi,Pi}]")
         self.assertEqual(window.cells[4].cell.text, "Plot3D[Sin[x]*Cos[y],{x,-3,3},{y,-3,3}]")
         self.assertIs(window.cells[-1], last)
-        self.assertEqual(last.select_button.text(), "06  ·  수식")
+        self.assertEqual(last.select_button.text(), "수식 입력 06")
         self.assertEqual([window.cell_layout.itemAt(i).widget() for i in range(6)], window.cells)
         first.editor.setPlainText("x\nx+1")
         first.editor.setFocus()

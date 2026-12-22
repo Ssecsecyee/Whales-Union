@@ -31,7 +31,34 @@ def _length(text: str) -> int:
     return len(text.encode("utf-16-le")) // 2
 
 
-class ExpressionEditor(QPlainTextEdit):
+class NotebookTextEdit(QPlainTextEdit):
+    """Grow with the visible lines, keeping long inputs internally scrollable."""
+
+    def __init__(self, text: str = ""):
+        super().__init__(text)
+        self.document().documentLayout().documentSizeChanged.connect(self.fit_height)
+        self.fit_height()
+
+    def fit_height(self):
+        # QPlainTextDocumentLayout reports the number of visual lines, including wraps.
+        lines = min(10, max(1, int(self.document().size().height())))
+        height = (lines * self.fontMetrics().lineSpacing()
+                  + round(2 * self.document().documentMargin()) + 6)
+        if self.minimumHeight() != height or self.maximumHeight() != height:
+            self.setFixedHeight(height)
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange):
+            self.fit_height()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if event.size().width() != event.oldSize().width():
+            self.fit_height()
+
+
+class ExpressionEditor(NotebookTextEdit):
     execute_requested = Signal()
     execute_all_requested = Signal()
 
