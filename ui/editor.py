@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import QEvent, Qt, Signal
-from PySide6.QtGui import QTextCursor
+from PySide6.QtCore import QEvent, QPointF, Qt, Signal
+from PySide6.QtGui import QPainter, QPalette, QPen, QPolygonF, QTextCursor
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
 from completion import attach
+from structured_input import DIRECT_INPUTS, direct_source
 
 
 # Delimiters are template metadata; only the text between them enters the document.
@@ -163,35 +164,65 @@ class ExpressionEditor(QPlainTextEdit):
         super().keyPressEvent(event)
 
 
-class FractionEditor(QWidget):
+class RadicalInput(QWidget):
+    def __init__(self, field: QLineEdit):
+        super().__init__()
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(22, 4, 0, 0)
+        layout.addWidget(field)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(self.palette().color(QPalette.ColorRole.WindowText), 1.2))
+        mid = self.height() * .57
+        painter.drawPolyline(QPolygonF([
+            QPointF(1, mid), QPointF(5, mid - 3), QPointF(10, self.height() - 4),
+            QPointF(20, 2), QPointF(self.width() - 1, 2),
+        ]))
+        painter.end()
+
+
+class DirectEditor(QWidget):
     changed = Signal(str)
     return_to_text = Signal()
     execute_requested = Signal()
     execute_all_requested = Signal()
 
-    def __init__(self, numerator: str, denominator: str):
+    def __init__(self, mode: str, parts: tuple[str, ...]):
         super().__init__()
-        self.numerator = QLineEdit(numerator)
-        self.denominator = QLineEdit(denominator)
-        stack = QVBoxLayout()
-        stack.setSpacing(2)
-        for field, title in ((self.numerator, "분자"), (self.denominator, "분모")):
-            field.setObjectName("fractionPart")
+        self.mode = mode
+        self.fields = tuple(QLineEdit(part) for part in parts)
+        for field, title in zip(self.fields, DIRECT_INPUTS[mode][1]):
+            field.setObjectName("directPart")
             field.setPlaceholderText(title)
             field.setAccessibleName(title)
             field.setAlignment(Qt.AlignmentFlag.AlignCenter)
             field.installEventFilter(self)
             field.textEdited.connect(self.emit_source)
-        bar = QFrame()
-        bar.setObjectName("fractionBar")
-        bar.setFixedHeight(1)
-        stack.addWidget(self.numerator)
-        stack.addWidget(bar)
-        stack.addWidget(self.denominator)
         fields = QWidget()
-        fields.setMaximumWidth(440)
-        fields.setLayout(stack)
-        stack.setContentsMargins(0, 0, 0, 0)
+        fields.setMaximumWidth(440 if mode == "fraction" else 320)
+        if mode == "fraction":
+            layout = QVBoxLayout(fields)
+            layout.addWidget(self.fields[0])
+            layout.addWidget(self.rule())
+            layout.addWidget(self.fields[1])
+        else:
+            layout = QHBoxLayout(fields)
+            if mode == "root":
+                layout.addWidget(RadicalInput(self.fields[0]))
+            else:
+                fields.setMinimumHeight(48)
+                fields.setMaximumWidth(250)
+                self.fields[0].setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                self.fields[1].setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+                self.fields[1].setObjectName("directExponent")
+                self.fields[1].setMaximumWidth(112)
+                layout.addWidget(self.fields[0], 2, Qt.AlignmentFlag.AlignBottom)
+                layout.addWidget(self.fields[1], 1, Qt.AlignmentFlag.AlignTop)
+        layout.setSpacing(2)
+        layout.setContentsMargins(0, 0, 0, 0)
         self.text_button = QPushButton("텍스트 편집")
         self.text_button.setObjectName("pageCommand")
         self.text_button.clicked.connect(self.return_to_text)
@@ -202,11 +233,18 @@ class FractionEditor(QWidget):
         row.addStretch()
 
     def emit_source(self):
-        self.changed.emit(f"({self.numerator.text().strip()})/({self.denominator.text().strip()})")
+        self.changed.emit(direct_source(self.mode, tuple(field.text() for field in self.fields)))
+
+    @staticmethod
+    def rule() -> QFrame:
+        line = QFrame()
+        line.setObjectName("directRule")
+        line.setFixedHeight(1)
+        return line
 
     def set_busy(self, busy: bool):
-        self.numerator.setReadOnly(busy)
-        self.denominator.setReadOnly(busy)
+        for field in self.fields:
+            field.setReadOnly(busy)
         self.text_button.setEnabled(not busy)
 
     def eventFilter(self, field, event):
@@ -223,8 +261,9 @@ class FractionEditor(QWidget):
         if event.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
             backward = event.key() == Qt.Key.Key_Backtab or modifiers == Qt.KeyboardModifier.ShiftModifier
             if modifiers in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.ShiftModifier):
-                target = self.numerator if backward else self.denominator
-                if field is not target:
+                index = self.fields.index(field) + (-1 if backward else 1)
+                if 0 <= index < len(self.fields):
+                    target = self.fields[index]
                     target.setFocus()
                     target.selectAll()
                     return True

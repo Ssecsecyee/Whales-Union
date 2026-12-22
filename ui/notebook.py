@@ -95,11 +95,21 @@ class Cell:
     y_upper: str = "5"
     plot_ready: bool = False
     fraction_view: bool = False
+    direct_view: str = ""
+
+    @property
+    def direct_mode(self) -> str:
+        return "fraction" if self.fraction_view else self.direct_view
+
+    @direct_mode.setter
+    def direct_mode(self, mode: str):
+        self.fraction_view = mode == "fraction"
+        self.direct_view = "" if self.fraction_view else mode
 
     @property
     def input_operation(self) -> Operation:
         operation = Operation[self.operation]
-        if self.fraction_view and operation == Operation.EXPAND_STEPS:
+        if self.direct_mode and operation == Operation.EXPAND_STEPS:
             return Operation.NORMALIZE_CALCULUS
         return operation
 
@@ -146,11 +156,15 @@ class Cell:
         fraction_view = data.get("fraction_view", False) if version == VERSION and kind == "math" else False
         if type(fraction_view) is not bool:
             raise ValueError("분수 편집 상태가 올바르지 않습니다.")
+        direct_view = string(data.get("direct_view", "")) if version == VERSION and kind == "math" else ""
+        if direct_view not in ("", "root", "power") or (fraction_view and direct_view):
+            raise ValueError("수식 직접 편집 상태가 올바르지 않습니다.")
         return cls(
             kind, string(data["text"]), operation, string(data["variable"]),
             string(data["lower"]), string(data["upper"]),
             Output.from_dict(output) if output is not None and kind != "text" else None,
             fraction_view=fraction_view,
+            direct_view=direct_view,
             **plot_fields,
         )
 
@@ -165,8 +179,9 @@ class CellGroup:
 def encode(cells: list[Cell], groups: Sequence[CellGroup] = ()) -> bytes:
     records = [asdict(cell) for cell in cells]
     for record in records:
-        if not record["fraction_view"]:
-            del record["fraction_view"]
+        for field in ("fraction_view", "direct_view"):
+            if not record[field]:
+                del record[field]
     document = {"format": FORMAT, "version": VERSION, "cells": records}
     if groups:
         document["groups"] = [asdict(group) for group in groups]

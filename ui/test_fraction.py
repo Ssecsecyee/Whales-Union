@@ -15,9 +15,103 @@ from PySide6.QtWidgets import QApplication
 from fraction import fraction_fields
 from main import NotebookWindow
 from notebook import Cell, load
+from structured_input import direct_fields
 
 
 class FractionTests(unittest.TestCase):
+    def test_root_and_power_source_boundaries(self):
+        for mode, source, expected in (
+            ("root", "sqrt(x^2+1)", ("x^2+1",)),
+            ("root", "sqrt()", ("",)),
+            ("power", "(-x)^2", ("-x", "2")),
+            ("power", "(x+1)^(1/2)", ("x+1", "1/2")),
+            ("power", "x^-2", ("x", "-2")),
+            ("power", "()^(2)", ("", "2")),
+        ):
+            self.assertEqual(direct_fields(mode, source), expected)
+        for mode, source in (
+            ("root", "-sqrt(x)"), ("root", "sqrt(x)+1"), ("root", "sqrt(x"), ("root", "Integrate[sqrt(x),x]"),
+            ("power", "-x^2"), ("power", "x^2+y"), ("power", "x^2^3"), ("power", "x^2 y"),
+        ):
+            self.assertIsNone(direct_fields(mode, source))
+
+    def test_direct_root_power_execution_and_document_restore(self):
+        app = QApplication.instance() or QApplication([])
+        window = NotebookWindow()
+        window.show()
+
+        def wait():
+            deadline = time.monotonic() + 12
+            while window.worker is not None and time.monotonic() < deadline:
+                app.processEvents()
+                time.sleep(.01)
+            self.assertIsNone(window.worker)
+
+        try:
+            window.reset_document([Cell(text="sqrt(x)"), Cell(text="(-x)^2"), Cell(text="-x^2"),
+                                   Cell(text="(x+1)^(1/2)", operation="DIFFERENTIATE")])
+            app.processEvents()
+            root, power, negative, derivative = window.cells
+            for mode, widget in (("root", root), ("power", power), ("power", derivative)):
+                window.focus_cell_editor(widget)
+                window.direct_actions[mode].trigger()
+                self.assertIsNotNone(widget.direct_editor)
+            self.assertEqual(root.cell.text, "sqrt(x)")
+            self.assertEqual(power.cell.text, "(-x)^2")
+            window.focus_cell_editor(negative)
+            window.direct_actions["power"].trigger()
+            self.assertIsNone(negative.direct_editor)
+            self.assertEqual(negative.cell.text, "-x^2")
+
+            window.focus_cell_editor(root)
+            field = root.direct_editor.fields[0]
+            field.selectAll()
+            QTest.keyClick(field, Qt.Key.Key_Backspace)
+            QTest.keyClick(field, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+            wait()
+            self.assertIn("근호 안의 수식", root.cell.output.error)
+            QTest.keyClicks(field, "x")
+            QTest.keyClick(field, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+            wait()
+            self.assertEqual(root.cell.output.status, "OK")
+            self.assertTrue(root.cell.output.conditions)
+
+            window.focus_cell_editor(power)
+            base, exponent = power.direct_editor.fields
+            QTest.keyClick(base, Qt.Key.Key_Tab)
+            self.assertIs(app.focusWidget(), exponent)
+            QTest.keyClick(exponent, Qt.Key.Key_Backtab)
+            self.assertEqual(base.selectedText(), "-x")
+            QTest.keyClick(base, Qt.Key.Key_Tab)
+            QTest.keyClicks(exponent, "3")
+            self.assertEqual(power.cell.text, "(-x)^(3)")
+            modifiers = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
+            QTest.keyClick(exponent, Qt.Key.Key_Return, modifiers)
+            wait()
+            self.assertEqual(power.cell.output.expression.replace(" ", ""), "-x^3")
+            self.assertEqual(negative.cell.output.expression.replace(" ", ""), "-x^2")
+            self.assertEqual(derivative.cell.output.status, "OK")
+            self.assertEqual(derivative.cell.operation, "DIFFERENTIATE")
+            self.assertTrue(derivative.cell.output.conditions)
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "direct.wun"
+                self.assertTrue(window.write_path(path))
+                self.assertEqual([cell.direct_mode for cell in load(path)], ["root", "power", "", "power"])
+                self.assertTrue(window.open_path(path))
+                wait()
+                restored = window.cells[1]
+                self.assertEqual(restored.direct_editor.fields[1].text(), "3")
+                window.focus_cell_editor(restored)
+                window.text_input_action.trigger()
+                self.assertEqual(restored.editor.toPlainText(), "(-x)^(3)")
+                self.assertEqual(restored.cell.direct_mode, "")
+        finally:
+            wait()
+            window.dirty = False
+            window.close()
+            window.deleteLater()
+            app.processEvents()
+
     def test_whole_quotient_recognition(self):
         for source, parts in (
             ("", ("", "")), ("1/(x+1)", ("1", "x+1")),
@@ -61,27 +155,27 @@ class FractionTests(unittest.TestCase):
             window.reset_document([Cell(text="D[1/(x+1),x]"), Cell()])
             app.processEvents()
             command, cell = window.cells
-            window.fraction_action.trigger()
-            self.assertIsNone(command.fraction_editor)
+            window.direct_actions["fraction"].trigger()
+            self.assertIsNone(command.direct_editor)
             self.assertEqual(command.cell.text, "D[1/(x+1),x]")
             window.focus_cell_editor(cell)
-            window.fraction_action.trigger()
-            fraction = cell.fraction_editor
+            window.direct_actions["fraction"].trigger()
+            fraction = cell.direct_editor
             app.processEvents()
-            self.assertIs(app.focusWidget(), fraction.numerator)
-            QTest.keyClick(fraction.numerator, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+            self.assertIs(app.focusWidget(), fraction.fields[0])
+            QTest.keyClick(fraction.fields[0], Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
             wait()
             self.assertIn("분자와 분모", cell.cell.output.error)
 
-            QTest.keyClicks(fraction.numerator, "1+2")
-            QTest.keyClick(fraction.numerator, Qt.Key.Key_Tab)
-            self.assertIs(app.focusWidget(), fraction.denominator)
-            QTest.keyClicks(fraction.denominator, "5-1")
-            QTest.keyClick(fraction.denominator, Qt.Key.Key_Backtab)
-            self.assertEqual(fraction.numerator.selectedText(), "1+2")
+            QTest.keyClicks(fraction.fields[0], "1+2")
+            QTest.keyClick(fraction.fields[0], Qt.Key.Key_Tab)
+            self.assertIs(app.focusWidget(), fraction.fields[1])
+            QTest.keyClicks(fraction.fields[1], "5-1")
+            QTest.keyClick(fraction.fields[1], Qt.Key.Key_Backtab)
+            self.assertEqual(fraction.fields[0].selectedText(), "1+2")
             self.assertEqual(cell.cell.text, "(1+2)/(5-1)")
             modifiers = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
-            QTest.keyClick(fraction.numerator, Qt.Key.Key_Return, modifiers)
+            QTest.keyClick(fraction.fields[0], Qt.Key.Key_Return, modifiers)
             wait()
             self.assertEqual(len(window.cells), 2)
             self.assertEqual(command.cell.output.status, "OK")
@@ -93,15 +187,15 @@ class FractionTests(unittest.TestCase):
                 self.assertTrue(window.open_path(path))
                 wait()
                 restored = window.cells[1]
-                self.assertEqual(restored.fraction_editor.denominator.text(), "5-1")
+                self.assertEqual(restored.direct_editor.fields[1].text(), "5-1")
                 self.assertEqual(restored.cell.output.expression, "3/4")
-                restored.fraction_editor.text_button.click()
-                self.assertIsNone(restored.fraction_editor)
+                restored.direct_editor.text_button.click()
+                self.assertIsNone(restored.direct_editor)
                 self.assertEqual(restored.editor.toPlainText(), "(1+2)/(5-1)")
                 self.assertFalse(restored.cell.fraction_view)
                 self.assertEqual(restored.cell.output.expression, "3/4")
-                window.fraction_action.trigger()
-                QTest.keyClick(restored.fraction_editor.numerator, Qt.Key.Key_Return,
+                window.direct_actions["fraction"].trigger()
+                QTest.keyClick(restored.direct_editor.fields[0], Qt.Key.Key_Return,
                                Qt.KeyboardModifier.ShiftModifier)
                 wait()
                 self.assertEqual(len(window.cells), 3)
@@ -109,8 +203,8 @@ class FractionTests(unittest.TestCase):
 
             window.reset_document([Cell(text="1/(x+1)")])
             representative = window.cells[0]
-            window.fraction_action.trigger()
-            QTest.keyClick(representative.fraction_editor.numerator, Qt.Key.Key_Return,
+            window.direct_actions["fraction"].trigger()
+            QTest.keyClick(representative.direct_editor.fields[0], Qt.Key.Key_Return,
                            Qt.KeyboardModifier.ShiftModifier)
             wait()
             self.assertEqual(representative.cell.output.status, "OK")

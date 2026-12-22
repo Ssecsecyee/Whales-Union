@@ -23,8 +23,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bindings" / "pytho
 from whales_union import Engine, Operation
 from notebook import Cell, CellGroup, Output, OPERATIONS, PLOT_KINDS, VARIABLE_OPERATIONS, encode, load_document
 from commands import command_name, parse_command, plot_axis_names
-from editor import ExpressionEditor, FractionEditor, TEMPLATES
-from fraction import fraction_fields
+from editor import DirectEditor, ExpressionEditor, TEMPLATES
+from structured_input import DIRECT_INPUTS, direct_fields
 from formula import FormulaLabel, FormulaRenderer, math_html, to_mathtext
 from session import NotebookSession
 
@@ -117,7 +117,7 @@ class CellWidget(QFrame):
     selected = Signal(object)
     range_requested = Signal(object, bool)
     changed = Signal()
-    fraction_changed = Signal()
+    direct_mode_changed = Signal()
     execute_requested = Signal()
     execute_all_requested = Signal()
 
@@ -213,7 +213,7 @@ class CellWidget(QFrame):
         self.editor.setAccessibleName(CELL_NAMES[cell.kind] + " 입력")
         self.editor.setFixedHeight(66 if cell.kind == "text" else 46)
         self.layout.addWidget(self.editor)
-        self.fraction_editor: FractionEditor | None = None
+        self.direct_editor: DirectEditor | None = None
 
         self.output_box = QWidget()
         self.output_layout = QVBoxLayout(self.output_box)
@@ -233,43 +233,43 @@ class CellWidget(QFrame):
         self.operation.currentIndexChanged.connect(self.update_input)
         for widget in (self.variable, self.lower, self.upper, self.y_lower, self.y_upper):
             widget.textChanged.connect(self.update_input)
-        if cell.fraction_view:
-            parts = fraction_fields(cell.text)
+        if cell.direct_mode:
+            parts = direct_fields(cell.direct_mode, cell.text)
             if parts is not None:
-                self.show_fraction(parts)
+                self.show_direct_input(cell.direct_mode, parts)
             else:
-                cell.fraction_view = False
+                cell.direct_mode = ""
 
     @property
     def input_widget(self) -> QWidget:
-        return self.fraction_editor or self.editor
+        return self.direct_editor or self.editor
 
     def focus_input(self):
-        widget = self.fraction_editor.numerator if self.fraction_editor is not None else self.editor
+        widget = self.direct_editor.fields[0] if self.direct_editor is not None else self.editor
         widget.setFocus()
 
-    def show_fraction(self, parts: tuple[str, str]):
-        editor = FractionEditor(*parts)
-        self.fraction_editor = editor
-        editor.changed.connect(self.sync_fraction_source)
+    def show_direct_input(self, mode: str, parts: tuple[str, ...]):
+        editor = DirectEditor(mode, parts)
+        self.direct_editor = editor
+        editor.changed.connect(self.sync_direct_source)
         editor.return_to_text.connect(self.show_text_input)
         editor.execute_requested.connect(self.execute_requested)
         editor.execute_all_requested.connect(self.execute_all_requested)
         self.layout.insertWidget(self.layout.indexOf(self.editor) + 1, editor)
         self.editor.hide()
 
-    def switch_to_fraction(self) -> bool:
-        parts = fraction_fields(self.cell.text)
+    def switch_to_direct(self, mode: str) -> bool:
+        parts = direct_fields(mode, self.cell.text)
         if parts is None:
             return False
-        self.show_fraction(parts)
-        self.cell.fraction_view = True
+        self.show_direct_input(mode, parts)
+        self.cell.direct_mode = mode
         self.focus_input()
-        self.fraction_editor.numerator.selectAll()
-        self.fraction_changed.emit()
+        self.direct_editor.fields[0].selectAll()
+        self.direct_mode_changed.emit()
         return True
 
-    def sync_fraction_source(self, source: str):
+    def sync_direct_source(self, source: str):
         if source == self.editor.toPlainText():
             return
         cursor = self.editor.textCursor()
@@ -280,14 +280,14 @@ class CellWidget(QFrame):
         self.editor.setTextCursor(cursor)
 
     def show_text_input(self):
-        editor, self.fraction_editor = self.fraction_editor, None
-        self.cell.fraction_view = False
+        editor, self.direct_editor = self.direct_editor, None
+        self.cell.direct_mode = ""
         self.layout.removeWidget(editor)
         editor.hide()
         editor.deleteLater()
         self.editor.show()
         self.focus_input()
-        self.fraction_changed.emit()
+        self.direct_mode_changed.emit()
 
     def set_number(self, number: int):
         text = f"{number:02d}  ·  {CELL_NAMES[self.cell.kind]}"
@@ -336,8 +336,8 @@ class CellWidget(QFrame):
 
     def set_busy(self, busy: bool):
         self.editor.setReadOnly(busy)
-        if self.fraction_editor is not None:
-            self.fraction_editor.set_busy(busy)
+        if self.direct_editor is not None:
+            self.direct_editor.set_busy(busy)
         self.controls.setEnabled(not busy)
         self.details_button.setEnabled(not busy)
 
@@ -591,8 +591,13 @@ class NotebookWindow(QMainWindow):
         cell_menu.addActions([self.group_action, self.toggle_group_action, self.ungroup_action])
         self.menuBar().addMenu("실행").addActions([self.run_action, self.all_action])
         input_menu = self.menuBar().addMenu("수식 입력")
-        self.fraction_action = self.action("분수 직접 편집", self.toggle_fraction_input)
-        input_menu.addAction(self.fraction_action)
+        self.direct_actions = {}
+        for mode, (caption, _, _) in DIRECT_INPUTS.items():
+            action = self.action(f"{caption} 직접 편집", lambda checked=False, value=mode: self.enter_direct_input(value))
+            input_menu.addAction(action)
+            self.direct_actions[mode] = action
+        self.text_input_action = self.action("텍스트 편집으로 돌아가기", self.exit_direct_input)
+        input_menu.addAction(self.text_input_action)
         input_menu.addSeparator()
         self.template_actions = {}
         for caption, (template, math_only) in TEMPLATES.items():
@@ -648,9 +653,10 @@ class NotebookWindow(QMainWindow):
                             border-bottom: 1px solid transparent; padding: 2px 0; }
             QPlainTextEdit#expression { font: 17px 'Consolas'; }
             QPlainTextEdit#note { font-size: 15px; }
-            QLineEdit#fractionPart { font: 17px 'Consolas'; border-bottom-color: transparent; }
-            QLineEdit#fractionPart:focus { border-bottom-color: $line; }
-            QFrame#fractionBar { background: $accent; }
+            QLineEdit#directPart { font: 17px 'Consolas'; border-bottom-color: transparent; }
+            QLineEdit#directExponent { font: 13px 'Consolas'; border-bottom-color: transparent; }
+            QLineEdit#directPart:focus, QLineEdit#directExponent:focus { border-bottom-color: $line; }
+            QFrame#directRule { background: $accent; }
             QLineEdit, QComboBox { background: $paper; color: $text; border: 0;
                                   border-bottom: 1px solid $line; padding: 3px 5px; }
             QPlainTextEdit:focus, QLineEdit:focus, QComboBox:focus { border-bottom-color: $accent; }
@@ -734,22 +740,25 @@ class NotebookWindow(QMainWindow):
         widget.focus_input()
         self.scroll.ensureWidgetVisible(widget.input_widget)
 
-    def toggle_fraction_input(self):
+    def enter_direct_input(self, mode: str):
         cell = self.active
-        if self.worker is not None or cell is None or cell.cell.kind != "math":
+        if self.worker is not None or cell is None or cell.cell.kind != "math" or cell.direct_editor is not None:
             return
-        if cell.fraction_editor is not None:
-            cell.show_text_input()
-        elif not cell.switch_to_fraction():
-            self.statusBar().showMessage("빈 수식 셀이나 분수 하나인 셀에서 사용하세요 (예: 1/(x+1)).", 6000)
+        if not cell.switch_to_direct(mode):
+            caption, _, example = DIRECT_INPUTS[mode]
+            self.statusBar().showMessage(f"빈 수식 셀이나 {caption} 하나인 셀에서 사용하세요 (예: {example}).", 6000)
 
-    def fraction_mode_changed(self):
+    def exit_direct_input(self):
+        if self.worker is None and self.active is not None and self.active.direct_editor is not None:
+            self.active.show_text_input()
+
+    def on_direct_mode_changed(self):
         self.mark_dirty()
         self.update_actions()
         self.schedule_preview()
 
     def insert_template(self, template: str):
-        if self.worker is not None or self.active is None or self.active.fraction_editor is not None:
+        if self.worker is not None or self.active is None or self.active.direct_editor is not None:
             return
         editor = self.active.editor
         if isinstance(editor, ExpressionEditor):
@@ -767,7 +776,7 @@ class NotebookWindow(QMainWindow):
     def schedule_preview(self):
         self.clear_preview()
         if (self.preview_action.isChecked() and self.worker is None and self.active is not None
-                and self.active.fraction_editor is None
+                and self.active.direct_editor is None
                 and self.active.cell.kind != "text" and 0 < len(self.active.cell.text) <= 600):
             self.preview_timer.start()
 
@@ -913,7 +922,7 @@ class NotebookWindow(QMainWindow):
         widget.selected.connect(self.select_cell)
         widget.range_requested.connect(self.select_from_rail)
         widget.changed.connect(lambda: self.on_cell_changed(widget))
-        widget.fraction_changed.connect(self.fraction_mode_changed)
+        widget.direct_mode_changed.connect(self.on_direct_mode_changed)
         widget.execute_requested.connect(self.run_selected_from_keyboard)
         widget.execute_all_requested.connect(self.run_all)
         layout_index = self.cell_layout.indexOf(self.cells[index]) if index < len(self.cells) else -1
@@ -976,11 +985,12 @@ class NotebookWindow(QMainWindow):
         self.delete_action.setEnabled(idle and self.active is not None)
         self.run_action.setEnabled(idle and self.active is not None and self.active.cell.kind != "text")
         self.run_shortcut.setEnabled(self.run_action.isEnabled())
-        direct_fraction = self.active is not None and self.active.fraction_editor is not None
-        self.fraction_action.setEnabled(idle and self.active is not None and self.active.cell.kind == "math")
-        self.fraction_action.setText("텍스트 편집으로 돌아가기" if direct_fraction else "분수 직접 편집")
+        direct = self.active is not None and self.active.direct_editor is not None
+        for action in self.direct_actions.values():
+            action.setEnabled(idle and not direct and self.active is not None and self.active.cell.kind == "math")
+        self.text_input_action.setEnabled(idle and direct)
         for action, math_only in self.template_actions.items():
-            action.setEnabled(idle and not direct_fraction and self.active is not None and self.active.cell.kind != "text"
+            action.setEnabled(idle and not direct and self.active is not None and self.active.cell.kind != "text"
                               and (not math_only or self.active.cell.kind == "math"))
         self.previous_cell_action.setEnabled(bool(self.cells))
         self.next_cell_action.setEnabled(bool(self.cells))

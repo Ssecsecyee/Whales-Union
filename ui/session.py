@@ -368,14 +368,16 @@ class NotebookSession:
         kind = "math"
         scalar_allowed = True
         try:
-            if cell.fraction_view:
-                from fraction import fraction_fields
+            if cell.direct_mode:
+                from structured_input import DIRECT_INPUTS, direct_fields
 
-                parts = fraction_fields(cell.text)
+                mode = cell.direct_mode
+                parts = direct_fields(mode, cell.text)
                 if parts is None:
-                    raise ValueError("분자와 분모에 각각 올바른 수식을 입력하세요.")
+                    raise ValueError("직접 편집의 각 자리에 올바른 수식을 입력하세요.")
                 if not all(parts):
-                    raise ValueError("분자와 분모를 모두 입력하세요.")
+                    fields = "와 ".join(DIRECT_INPUTS[mode][1])
+                    raise ValueError(f"{fields} 입력란을 모두 채우세요.")
                 cell = replace(cell, operation=cell.input_operation.name)
             definition = (
                 _ASSIGNMENT.fullmatch(cell.text)
