@@ -4,7 +4,7 @@
 
 ## Windows 앱
 
-Windows x64 배포 ZIP을 풀고 폴더 안의 `Whales Union.exe`를 실행한다. `graphs.wun`을 열고 `Ctrl+Shift+Enter`를 누르면 2D·3D 그래프와 수식 전개를 함께 시험할 수 있다. 소스에서 배포 ZIP을 만들려면 [Windows 패키징 절차](doc/development.md#windows-x64-데스크톱-패키징)를 따른다.
+Windows x64 배포 ZIP을 풀고 폴더 안의 `Whales Union.exe`를 실행한다. `graphs.wun` 또는 `session-graphs.wun`을 열고 `Ctrl+Shift+Enter`를 누르면 수식 계산과 시각화를 시험할 수 있다. 세션 예제에는 변수·함수 정의, 이전 결과 참조, 매개변수 곡선, 밀도·등고선 그래프가 포함된다. [노트북 사용 안내](doc/ui.md)와 [Windows 패키징 절차](doc/development.md#windows-x64-데스크톱-패키징)를 참고한다.
 
 ## 시작하기
 
