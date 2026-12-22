@@ -368,6 +368,15 @@ class NotebookSession:
         kind = "math"
         scalar_allowed = True
         try:
+            if cell.fraction_view:
+                from fraction import fraction_fields
+
+                parts = fraction_fields(cell.text)
+                if parts is None:
+                    raise ValueError("분자와 분모에 각각 올바른 수식을 입력하세요.")
+                if not all(parts):
+                    raise ValueError("분자와 분모를 모두 입력하세요.")
+                cell = replace(cell, operation=cell.input_operation.name)
             definition = (
                 _ASSIGNMENT.fullmatch(cell.text)
                 if cell.kind == "math" and cell.operation != Operation.SOLVE.name else None

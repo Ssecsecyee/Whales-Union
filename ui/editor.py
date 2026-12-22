@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QTextCursor
-from PySide6.QtWidgets import QPlainTextEdit
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
 from completion import attach
 
 
@@ -161,3 +161,71 @@ class ExpressionEditor(QPlainTextEdit):
                 event.accept()
                 return
         super().keyPressEvent(event)
+
+
+class FractionEditor(QWidget):
+    changed = Signal(str)
+    return_to_text = Signal()
+    execute_requested = Signal()
+    execute_all_requested = Signal()
+
+    def __init__(self, numerator: str, denominator: str):
+        super().__init__()
+        self.numerator = QLineEdit(numerator)
+        self.denominator = QLineEdit(denominator)
+        stack = QVBoxLayout()
+        stack.setSpacing(2)
+        for field, title in ((self.numerator, "분자"), (self.denominator, "분모")):
+            field.setObjectName("fractionPart")
+            field.setPlaceholderText(title)
+            field.setAccessibleName(title)
+            field.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            field.installEventFilter(self)
+            field.textEdited.connect(self.emit_source)
+        bar = QFrame()
+        bar.setObjectName("fractionBar")
+        bar.setFixedHeight(1)
+        stack.addWidget(self.numerator)
+        stack.addWidget(bar)
+        stack.addWidget(self.denominator)
+        fields = QWidget()
+        fields.setMaximumWidth(440)
+        fields.setLayout(stack)
+        stack.setContentsMargins(0, 0, 0, 0)
+        self.text_button = QPushButton("텍스트 편집")
+        self.text_button.setObjectName("pageCommand")
+        self.text_button.clicked.connect(self.return_to_text)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(4, 0, 0, 0)
+        row.addWidget(fields, 1)
+        row.addWidget(self.text_button, alignment=Qt.AlignmentFlag.AlignTop)
+        row.addStretch()
+
+    def emit_source(self):
+        self.changed.emit(f"({self.numerator.text().strip()})/({self.denominator.text().strip()})")
+
+    def set_busy(self, busy: bool):
+        self.numerator.setReadOnly(busy)
+        self.denominator.setReadOnly(busy)
+        self.text_button.setEnabled(not busy)
+
+    def eventFilter(self, field, event):
+        if event.type() != QEvent.Type.KeyPress:
+            return super().eventFilter(field, event)
+        modifiers = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            if modifiers == Qt.KeyboardModifier.ShiftModifier:
+                self.execute_requested.emit()
+                return True
+            if modifiers == (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier):
+                self.execute_all_requested.emit()
+                return True
+        if event.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+            backward = event.key() == Qt.Key.Key_Backtab or modifiers == Qt.KeyboardModifier.ShiftModifier
+            if modifiers in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.ShiftModifier):
+                target = self.numerator if backward else self.denominator
+                if field is not target:
+                    target.setFocus()
+                    target.selectAll()
+                    return True
+        return super().eventFilter(field, event)

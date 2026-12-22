@@ -94,6 +94,14 @@ class Cell:
     y_lower: str = "-5"
     y_upper: str = "5"
     plot_ready: bool = False
+    fraction_view: bool = False
+
+    @property
+    def input_operation(self) -> Operation:
+        operation = Operation[self.operation]
+        if self.fraction_view and operation == Operation.EXPAND_STEPS:
+            return Operation.NORMALIZE_CALCULUS
+        return operation
 
     @property
     def has_saved_result(self) -> bool:
@@ -135,10 +143,14 @@ class Cell:
             else:
                 plot_fields.update(y_lower=string(data.get("y_lower", "-5")),
                                    y_upper=string(data.get("y_upper", "5")))
+        fraction_view = data.get("fraction_view", False) if version == VERSION and kind == "math" else False
+        if type(fraction_view) is not bool:
+            raise ValueError("분수 편집 상태가 올바르지 않습니다.")
         return cls(
             kind, string(data["text"]), operation, string(data["variable"]),
             string(data["lower"]), string(data["upper"]),
             Output.from_dict(output) if output is not None and kind != "text" else None,
+            fraction_view=fraction_view,
             **plot_fields,
         )
 
@@ -151,7 +163,11 @@ class CellGroup:
 
 
 def encode(cells: list[Cell], groups: Sequence[CellGroup] = ()) -> bytes:
-    document = {"format": FORMAT, "version": VERSION, "cells": [asdict(cell) for cell in cells]}
+    records = [asdict(cell) for cell in cells]
+    for record in records:
+        if not record["fraction_view"]:
+            del record["fraction_view"]
+    document = {"format": FORMAT, "version": VERSION, "cells": records}
     if groups:
         document["groups"] = [asdict(group) for group in groups]
     return (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
