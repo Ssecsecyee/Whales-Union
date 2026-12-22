@@ -1,0 +1,127 @@
+# 수학 노트북 사용 흐름 조사 및 v0.3.0 우선순위 (D6-10)
+
+조사 기준은 Whales Union `c39a45d` (v0.2.0 이후)와 Wolfram Language 공식 문서다. 아래의 제품 비교는 기능과 작업 흐름을 대상으로 하며 화면 디자인은 Whales Union의 자체 브랜드와 Qt 인터페이스를 따른다. 실제 사용법은 [노트북 안내](ui.md), 연산 계약은 [수학 명세](math-spec.md), 배정·통합은 [PM 관리 문서](pm.md)를 기준으로 한다. 첫 공개 대상은 현재 배포 경로인 Windows x64로 제안한다.
+
+## 1. 첫 공개판 범위 요약
+
+| 구분 | 범위 |
+|---|---|
+| 현재 구현 및 작은 개선 | 빈 `.wun`에서 수식·텍스트 입력, 선택/전체 실행, 연산 설정, 연결된 결과·단계, 셀 삽입·연속 묶음, 저장·재열기, 변수·함수·이전 결과, 분수·제곱근·지수의 단일 구조 편집, 입력 템플릿, 자동완성·미리보기, 6종 그래프와 이미지 저장, 라이트·다크. 빈 화면 안내와 입력 도구 노출, 단축키 충돌 해소, 결과·오류 상태 및 그래프 내보내기 발견성은 기존 동작 위에서 개선 가능. |
+| v0.3.0에 필요한 신규 기능 | ① 셀 내부의 중첩 수식 직접 편집과 안정적인 원문 왕복 모델 ② 실행 가능한 예제와 검색을 포함한 오프라인 명령 도움말 ③ 영어 기본 UI 및 한국어 전환, 오류와 도움말 번역, 설정 영속 ④ 세션 실행 번호와 저장·복원 상태의 명확한 표시, 안전한 복구 ⑤ 배포 자원 검증 및 일반 사용자 인수 시험. 개발 범위는 현재 지원 연산에 맞춘다. |
+| 후속 업데이트 | 행렬·벡터 계산, 복소수·고차 방정식·고급 미적분과 수치해석, 깊은 구조의 고급 수학 서식, 중첩 문서 계층·고급 스타일시트, 다중 문서와 창, 광범위한 파일 내보내기·호환, 적응형 표본·동적 제어 및 고급 성능 최적화, OCR·AI·클라우드·외부 확장. |
+
+### 최우선 여섯 가지 (제안)
+
+| 순서 | 작업 / 완료 기준 | 담당·선행 조건 |
+|---|---|---|
+| R1 | 기본 노트북 UX. 빈 화면에서 수식 입력을 바로 시작하고 커서 위치에 셀·템플릿을 삽입한다. 메뉴와 리본에서 입력 도구를 발견할 수 있고 단축키·편집·묶음·실행 동작이 일관된다. IME, 좁은 창, 키보드-only 경로를 확인한다. | WU-05, WU-04. 기존 Qt 동작 재사용. |
+| R2 | 2D 입력. 분수·근호·지수의 셀 내 부분식과 중첩, 템플릿 기반 미분·적분 인수를 키보드로 편집하고 텍스트로 전환한다. 괄호·부호·우선순위가 유지되고 저장·재열기 및 실행까지 왕복한다. | WU-05. 구조 편집 모델과 커서 정책 설계, WU-07 문법 계약 검토, WU-04 동치 검증. |
+| R3 | 오프라인 도움말. 모든 지원 명령의 이름·서명·지원 한계·예시를 검색하고 예시를 새 셀 또는 현재 편집 위치에 삽입해 실제 실행한다. F1 또는 도움말 메뉴로 문서에 접근한다. | WU-07 명령 데이터, WU-05 도움말 UI, WU-04 예제 실행. R4와 공통 리소스 형식 조율. |
+| R4 | 국제화·가독성. 영어 기본, 한국어 선택, 메뉴·오류·도움말·설정 페이지 번역. 언어·테마·문서 확대율을 앱 재시작 후에도 복원하고 글꼴·포커스·대비를 확인한다. | WU-05 공통 번역과 설정, WU-07·08 진단 메시지, WU-01 리소스 배포. |
+| R5 | 실행 신뢰성·문서 복구. 실행 번호와 결과의 최신 여부, 실패·복원 상태 및 전체 실행 시 세션 초기화를 확인할 수 있다. 안전 저장, 미저장 변경 복구, 오래된 문서 왕복을 검증한다. | WU-08 세션, WU-05 문서/UI, WU-04 회귀. 강제 중단이 필요한 경우 WU-02와 별도 협의. |
+| R6 | 공개판 인수. 새 Windows 사용자 계정 또는 깨끗한 호스트에서 네트워크 없이 실행하고 도움말, 출력 렌더링, 그래프 저장, 양 언어와 예제까지 검증한다. 사용자 과업과 기존 자동 테스트를 통과한다. | WU-01 패키징, WU-04 품질, WU-05 UX, WU-00 공개 범위·버전 승인. R1–R5 완료 후. |
+
+R1–R6은 이 조사의 제안 순서다. 기존 PM의 P0–P6 기능 분류와 실제 작업 ID는 [PM 관리 문서](pm.md)에서 관리한다.
+
+## 2. 문서·셀·계산 작업 흐름
+
+Wolfram 노트북은 하나의 문서에서 입력·출력·본문·그래픽을 함께 다루고 입력 평가와 문서 내 위치를 분리한다. 셀 스타일, 셀 그룹, 계층형 제목, 문서 옵션을 갖춘 편집 가능 문서로도 사용한다. [Using a Notebook Interface](https://reference.wolfram.com/language/tutorial/UsingANotebookInterface.html?view=all), [Notebooks as Documents](https://reference.wolfram.com/language/tutorial/NotebooksAsDocuments.html?view=all), [Manipulating Notebooks](https://reference.wolfram.com/language/tutorial/ManipulatingNotebooks.html)
+
+| 기능 | Whales Union 현재 구현·제약 | 공개판 결정 / 확인 기준 |
+|---|---|---|
+| 새 문서, 파일·저장 | UTF-8 JSON 기반 `.wun` v2, v1 읽기, 새 문서·열기·다른 이름으로 저장, `QSaveFile` 원자적 저장, 미저장 확인 대화상자. 하나의 활성 문서. | R1/R5. 빈 셀에서 즉시 입력 가능, 파일명·수정 상태 인지, 잘못된 파일을 열어도 기존 문서 유지. `.nb` 변환과 다중 창은 후속. |
+| 셀 삽입·삭제·선택·커서 | 선택 아래 수식/텍스트/그래프 삽입, 왼쪽 선택선, 키보드 이전·다음 및 범위 선택, 삭제. 마지막 수식의 성공한 키보드 실행 후에만 빈 셀 추가 및 조건부 포커스 이동. | R1. 입력 내부 커서, 셀 사이 이동, 범위 선택을 구별. 시작·중간·마지막에서 입력/출력 순서를 보존. 셀 이동·복사·분할/병합은 작게 독립 배정 가능. |
+| 텍스트·서식·그룹 | 일반 텍스트 셀, 연속 셀 그룹과 접힘 저장, 접힌 셀까지 전체 실행. 그룹 안에 그룹을 만드는 기능과 제목/본문 스타일 계층, 리치 텍스트 편집은 미지원. | R1. 기본 문서 서식, 그룹 조작과 접힌 범위 선택을 쉽게 발견. 제목 계층·스타일시트·출력 분리 편집은 후속. |
+| 실행 및 작업 순서 | Shift+Enter, 선택 실행, 전체 실행. 엔진 작업은 별도 Qt 스레드, 실행 중 변경 제한, 결과 점진 갱신 및 단계 지연 렌더링. | R5. 실행 중/완료/실패/이전 결과를 분명히 표시, 기존 스크롤 반응성 유지. 실행 대기열 취소는 호출 사이의 안전한 경계에서 검토. |
+| 결과·단계·오류 | 입력 아래 결과, 단계, 정의역, 실근, 정적분 끝점. 원본 복사·확대 가능, 입력 또는 연산 설정 수정 시 이전 표시 결과 삭제. | R4/R5. 번역 가능한 진단, 결과 참조 가능 여부 및 실행 번호 표시, 원본 수식 복사 유지. 결과의 임의 수정과 전체 문서 인쇄/PDF는 후속. |
+| 세션과 이전 결과 | `a=5`, `f(x)=...`, `f[x_]:=...`, `%`, `Out[n]`을 지원. 매개변수·독립 변수 우선, 오류 난 정의는 종전 값을 보존. `%`는 가장 최근 참조 가능한 스칼라, `Out[n]`은 오류·그래프를 포함한 실행 시도 번호. 재귀·순환 정의 및 근 집합·조건부 결과의 스칼라 참조는 미지원. | R5. 실행 번호와 문서 번호의 차이, 수정·삭제한 정의는 세션에 남을 수 있다는 점, 전체 실행이 세션을 초기화한다는 점을 UI와 도움말에 표시. 일반 패턴 규칙·기호 속성·임의 표현식 이력은 후속. |
+| 재열기·재실행·복구 | 저장 결과를 표시하고 기존 출력이 있던 셀 및 실행된 그래프를 문서 순서로 재평가해 세션을 재구성. 과거 실행 순서 전체를 기록하지 않으므로 결과가 달라질 수 있고 불일치를 표시. 미실행 셀은 재열기 시 실행하지 않음. | R5. 재구성/저장 출력/현재 결과 상태, 실행 순서에 따른 불일치를 재현하는 시험. 복구 초안을 별도로 보존하고 원본 파일은 명시적 저장 시 갱신. 과거 실행 이력 영속은 후속 설계 가능. |
+
+구현 근거는 [main.py](../ui/main.py), [notebook.py](../ui/notebook.py), [session.py](../ui/session.py), [노트북 안내](ui.md)다. Wolfram은 입력/출력 번호와 이전 실행 참조, 편집·평가·출력의 관계를 공식 안내한다. [Doing Computations in Notebooks](https://reference.wolfram.com/language/tutorial/DoingComputationsInNotebooks.html), [Using a Text-Based Interface](https://reference.wolfram.com/language/tutorial/UsingATextBasedInterface.html)
+
+## 3. 수식 입력·메뉴·도구
+
+| 기능 | 현재 구현·제약 | 공개판 결정 / 확인 기준 |
+|---|---|---|
+| 메뉴·리본·팔레트 | 문서, 셀 삽입, 실행, 보기 리본과 공유 QAction. 별도 수식 입력 메뉴에 분수·근호·지수 직접 편집과 6개 템플릿. 항상 접근 가능한 기호 팔레트 없음. | R1. 키보드 접근 가능한 수식 도구를 현재 커서에 적용, 선택된 부분식 유지. 텍스트 설명·툴팁 제공, 좁은 창에서도 접근. |
+| 1D 입력 | QPlainTextEdit 기반 입력, IME, undo/redo, 커서에서 템플릿, Tab/Shift+Tab 인수 탐색, 안전한 자동완성과 구문 강조. 250ms 지연 미리보기, 미지원/600자 초과는 생략. | R1/R2. 일반 편집과 구조 입력의 왕복 경로 및 모든 모드의 붙여넣기, 선택·취소·되돌리기를 검증. |
+| 2D 입력 | `1/(x+1)`, `sqrt(x+1)`, `(x+1)^(1/2)`처럼 하나의 구조가 셀 전체인 경우 분자/분모·근호 내부·밑/지수를 직접 편집. 내부 중첩은 평문. 모드만 변경하면 원문을 유지하고 `.wun` 선택 필드로 모드 복원. 기본 전개가 지정된 직접 편집은 기존 정확한 기호 정규화 경로로 평가. | R2. 셀 일부에 구조를 삽입하고 분수 안의 근호와 그 지수를 단계적으로 편집. 예: `(sqrt(x+1))/(2^3)`. `-x^2`와 `(-x)^2`의 구별, 빈 인수 오류, 정의역 및 명시적인 연산 선택 유지. |
+| 기호·수학 함수 | 영문 명령, `Pi` 및 일부 대문자/소문자 함수 표기 변환. 엔진이 허용하는 명시적 산술 표현을 중심으로 계산. | R1/R3. π, 지수·근호 등 지원 기호를 팔레트에서 넣고 파서가 허용하는 정규 원문으로 변환. 허용되지 않은 임의 유니코드 및 암묵곱은 명시적으로 안내. |
+| 미분·적분, 행렬 | `D`, `Integrate`, 정적분 범위 및 기존 입력 템플릿. 지원된 미적분은 수학 명세로 검증. 직접 편집 가능한 적분 기호/미분 연산자 구조 및 행렬 입력·행렬 연산은 미구현. | R2에서 미분·적분 인수 편집을 원활하게 제공하고 지원 범위 안에서 실행. 고급 적분 구조, 행렬 차원·입력 모델, 연산 API는 후속. |
+| 출력 조판 | MathText/STIX 오프라인 렌더링, 분수·근호·수학 함수·조건·실근, 이미지 캐시, 원본 텍스트 대체와 확대. | R1/R4. 테마·확대·한글·길거나 실패하는 수식에서 원문 가독성, 원본 복사 보존. 출력 조판을 입력의 구조 편집 모델로 직접 사용하지 않는다. |
+
+현재 코드 [editor.py](../ui/editor.py), [structured_input.py](../ui/structured_input.py), [fraction.py](../ui/fraction.py), [formula.py](../ui/formula.py), [completion.py](../ui/completion.py), [commands.py](../ui/commands.py)와 대조했다. Wolfram은 일반 입력과 2D 구조 사이 탐색, 분수·위첨자·근호·행렬, 기호 입력과 삽입 팔레트를 지원한다. [Entering Input in Notebooks](https://reference.wolfram.com/language/tutorial/EnteringInputInNotebooks.html.en), [Input and Output in Notebooks](https://reference.wolfram.com/language/tutorial/InputAndOutputInNotebooks.html.en?source=footer), [Mathematical and Other Notation](https://reference.wolfram.com/language/tutorial/MathematicalAndOtherNotation.html?view=all), [Palettes](https://reference.wolfram.com/language/guide/Palettes.html)
+
+R2의 구현 제안은 텍스트·분수·근호·지수 노드를 가진 제한된 구조 모델과 Qt 기반 위치/선택/되돌리기 계약이다. 기존 지원 위젯을 재사용하는 검증용 프로토타입부터 만들고, 원문 직렬화는 기존 문법 및 `.wun` 호환을 유지한다. 구조 표현을 복원할 추가 데이터가 필요하다면 구버전 읽기 및 재저장 시의 손실 조건을 명시한다. 현재 로컬 MathText와 Qt로 구현 가능성을 먼저 검증하며, 다른 편집 엔진 도입은 오프라인·라이선스·패키지 영향 검증 후 PM이 결정한다. 행렬·고급 문법은 연산 코어 지원과 동치 검증이 선행한다.
+
+## 4. 키보드 매핑과 충돌
+
+Wolfram 현행 공식 키 목록의 Windows/Linux형 표기와 구버전 공식 OS별 표를 교차 확인했다. macOS에서 파일 편집 명령은 일반적으로 Command, 수학 구조 편집은 별도의 물리 Control 키를 사용한다. macOS 및 X Window의 구체 매핑 일부는 Mathematica 5.2 공식 표와 별도 공식 교육 자료에서 확인한 역사적 정보이며 최신 네이티브 앱에서 재확인할 대상이다. [현행 Keyboard Shortcut Listing](https://reference.wolfram.com/language/tutorial/KeyboardShortcutListing.html), [공식 OS별 표(5.2, 역사적 참고)](https://media.wolfram.com/brochures/mathematicashortcuts.pdf), [Wolfram 교육 자료 p.41](https://library.wolfram.com/infocenter/ID/8511/NotebooksAndDocumentsPart1.pdf#page=41)
+
+| 조작 | Wolfram Windows/Linux형 공식 표기 | macOS 공식 참고 (상기 유의) | Whales Union 현재 / R1 결정안 |
+|---|---|---|---|
+| 파일 새로·열기·저장·다른 이름 | Ctrl+N/O/S, Ctrl+Shift+S | Cmd+N/O/S, Cmd+Shift+S | 동일 Win 바인딩으로 구현. 향후 macOS에서는 Qt 플랫폼 표준 키 사용. |
+| 닫기·인쇄·검색 | Win Ctrl+F4 / X Ctrl+W(역사적), Ctrl+P, Ctrl+F, F3/Shift+F3 | Cmd+W/P/F | 창 닫기는 OS 기본, 문서 검색·인쇄 메뉴 없음. 공개판 도움말 검색 우선, 인쇄 후속. |
+| 선택·복사·잘라내기·붙여넣기·되돌리기 | Ctrl+A/C/X/V/Z | Cmd+A/C/X/V/Z | Qt 입력란 기본 동작. 구조 편집에서도 범위와 되돌리기 동작 시험. |
+| 셀 실행 | Shift+Enter 또는 숫자 패드 Enter | Shift+Return/숫자 패드 Enter | Shift+Return/Enter 구현. 숫자 패드 단독 Enter는 현재 명시 매핑 없음. Shift+Enter 유지. |
+| 현재 위치 내 평가 | Ctrl+Shift+Enter | Cmd+Return(공식 교육 자료) | **동일 Windows 키가 WU 전체 실행**. 기존 문서 전체를 의도치 않게 재실행할 위험. 공개판에서는 WU 전체 실행 키를 별도 후보(예 Ctrl+Alt+Enter, 충돌 시험 필요)로 변경하거나 의미를 명시한 확인을 제공. 현재 위치 내 평가는 후속. |
+| 이전 입력/출력 삽입 | Ctrl+L / Ctrl+Shift+L | OS별 최신 매핑 미확인 | 없음. 현재 `%`, `Out[n]`으로 결과 참조. 원본 입력·결과 복사 제공. |
+| 텍스트·입력 셀 스타일 | Alt+7 / Alt+9, Alt+Enter 같은 스타일 셀 | 최신 OS 매핑 미확인 | Ctrl+T / Ctrl+M은 새 셀 삽입. 현재 의미와 도움말 유지. |
+| 셀 탐색·범위 선택 | 셀 경계 커서·선택, Ctrl+Home/End는 노트북 시작/끝 | OS별 최신 매핑 미확인 | Ctrl+PageUp/Down, Ctrl+Shift+PageUp/Down. 텍스트 내부 이동은 Qt 기본 유지. |
+| 분할·병합·묶기·해제 | Ctrl+Shift+D/M/G/U, Ctrl+' 접기 | OS별 최신 매핑 미확인 | 연속 묶기·해제·접기는 메뉴로 제공. 분할·병합 없음. 먼저 묶음 단축키 검토. |
+| 자동완성 및 문서 | Ctrl+K, Ctrl+Shift+K, F1 | 최신 OS 매핑 미확인 | 자동 팝업, Enter/Tab/Esc 조작. F1은 R3에서 명령 도움말과 연결. |
+| 분수·제곱근·지수 | Ctrl+/, Ctrl+2, Ctrl+^ (Ctrl+6 대체), 첨자 Ctrl+_ | 물리 Ctrl 기반(역사적) | 현재 메뉴 진입만 가능. R2와 함께 키 매핑 확정, 입력 상태별 적용. |
+| 현재 구조 벗어나기·자리 이동 | Ctrl+Space, Tab/Shift+Tab, Ctrl+Tab/Shift+Ctrl+Tab(표현식 탐색) | 물리 Ctrl 기반(역사적) | Tab/Shift+Tab 템플릿 인수 탐색·직접 편집. 자동완성 선택과 충돌 방지. Ctrl+Space는 한영 IME/OS 동작과 충돌 가능하므로 실제 IME 시험 후 도입. |
+| 행렬 행·열 삽입 | Ctrl+Enter / Ctrl+, | OS별 최신 매핑 미확인 | 행렬 미지원. |
+| 중단·대기열 제거 | Alt+. / Shift+Alt+., 인터럽트 Alt+, | Cmd+.(역사적), Cmd+Option+. 인터럽트 | 실행 중 사용자 취소 UI 없음. 안전한 대기열 취소·작업 취소가 준비되면 매핑. |
+
+이전 입력/출력 조작은 [Your First Wolfram Language Calculations](https://reference.wolfram.com/language/tutorial/YourFirstWolframLanguageCalculations.html.en), 중단의 차이는 [Interrupting Calculations](https://reference.wolfram.com/language/tutorial/InterruptingCalculations.html), [Abort a Computation](https://reference.wolfram.com/language/workflow/AbortAComputation.html)에 따른다. WU는 [main.py](../ui/main.py)의 QAction/QShortcut, [editor.py](../ui/editor.py)와 [completion.py](../ui/completion.py)의 키 이벤트 처리 기준이다. 구현 시 메뉴와 도움말에 동일한 키를 표시하고 실제 Windows 키보드·한글 IME·숫자 패드에서 검증한다. macOS/Linux 네이티브 UI 출시는 별도의 인수 대상이다.
+
+## 5. 명령 검색·오프라인 도움말·언어
+
+Wolfram 입력 도우미는 문맥별 명령·인수·선택지, 문서 연결과 실행 가능한 예제를 제공한다. 인터페이스 언어와 메시지 언어, 문서 자원의 언어는 설정과 지원 자원에 따라 달라진다. [Using the Input Assistant](https://reference.wolfram.com/language/tutorial/UsingTheInputAssistant.html), [Use Wolfram Language Documentation](https://reference.wolfram.com/language/workflow/UseWolframLanguageDocumentation.html), [Configure for a Non-English Interface](https://reference.wolfram.com/language/workflow/ConfigureForANonEnglishInterface.html?view=all), [Language](https://reference.wolfram.com/language/ref/Language), [$Language](https://reference.wolfram.com/language/ref/%24Language.html)
+
+| 기능 | 현재 구현 | v0.3.0 신규 구조 / 완료 기준 |
+|---|---|---|
+| 지원 명령 검색 | `Expand`, `Factor`, `Solve`, `D`, `Integrate`, `Plot`, `Plot3D`, `ParametricPlot`, `ParametricPlot3D`, `DensityPlot`, `ContourPlot` 및 지원 함수의 자동완성·간단한 서명·설명. | R3. 명령 ID·별칭·인수·지원 옵션·분류·예제·제약·번역 키를 가진 로컬 카탈로그를 제안. 명령·함수·한국어 설명으로 검색하고 명령 편집 문맥 F1로 열기. |
+| 실행 가능한 도움말 | 저장소의 `graphs.wun`, `session-graphs.wun` 예제 및 개발 문서. 앱 자체의 명령별 도움말 검색/예시 삽입 기능 없음. | R3. 실제 지원 문법과 동일한 원문 예제를 복사/셀 삽입. 사용자가 예시를 명시적으로 실행하면 기대 결과와 조건이 일치. 미지원 명령은 지원 범위 안내. 자료는 자체 작성·패키징. |
+| 언어와 메시지 | 메뉴/상태/대화상자 등에 한국어 상수가 있고 영문 명령·함수와 엔진 진단이 혼재. 사용자 언어 설정·번역 카탈로그 없음. | R4. 영어 기본, 한국어 선택. 계산·문서 원문 및 명령 ID는 동일. 번역 키와 인수를 분리하여 UI/명령/세션 오류 메시지를 번역하고 기존 엔진 진단은 필요시 상세 정보에 보존. Qt 표준 대화상자도 언어 시험. |
+| 설정과 지속성 | 라이트·다크 및 미리보기 토글. `QSettings`/`QTranslator` 기반 구현 없음. | R4. Qt 번역 리소스 또는 동일한 메시지 키 계약과 QSettings 기반 사용자 설정. 언어·테마·미리보기·확대율·최근 파일을 재실행 후 복원. 번역 누락은 영어로 표시. 문서 내용은 언어 전환과 무관하게 유지. |
+
+근거는 [completion.py](../ui/completion.py)의 목록, [commands.py](../ui/commands.py), [advanced_commands.py](../ui/advanced_commands.py), [session.py](../ui/session.py), [main.py](../ui/main.py)의 메뉴·진단 그리고 [수학 명세](math-spec.md)다. 명령 데이터 변경은 WU-07, 세션 오류 변경은 WU-08, 엔진 진단 계약 변경이 필요한 경우 WU-02와 조율한다. 데이터와 테스트 예제를 같은 계약에서 관리하면 자동완성·도움말·번역 간 차이를 줄일 수 있다.
+
+## 6. 디자인·가독성·그래프·배포
+
+| 항목 | 현재 구현·제약 | 공개판과 후속 경계 |
+|---|---|---|
+| 시작 화면·예제·브랜드 | 빈 수식 셀과 한 페이지 레이아웃, 리본, 왼쪽 선택 표시, 자체 브랜드 자산. 한글 중심 UI. | R1/R4. 시작 셀과 실행·도움말 안내를 간결하게 제공, 예제는 메뉴에서도 열기. 기존 브랜드 유지. |
+| 글꼴·색·테마·접근성 | 앱 기본 Malgun Gothic 10, 로컬 STIX 수식, 라이트·다크, 수식 확대 창, Qt 표준 편집·포커스. 문서 전체 확대 및 명시적 접근성 인수 시험 없음. | R4/R6. 영어·한글·수학 기호 글꼴 대체와 100%/125%/150% Windows DPI, 화면 대비·포커스 가시성·키보드 탐색·UI Automation/스크린리더 기본 레이블 확인. 수식 전용 음성 탐색은 후속. |
+| 그래프 종류·정확성 | 함수 2D, 곡면 3D, 2D/3D 매개변수, 밀도·등고선. NumPy 수치 표본(곡선 1,201점, 격자 65×65), 비유한 값/일부 불연속 마스킹. 모든 표본 사이의 특이점을 감지할 수 없음. | R6. 지원 그래프별 정상·범위·정의역 오류 및 예제 검증, 사용자가 수치 시각화임을 인지. 적응형 표본·암시적 그래프·벡터장·동적 파라미터 슬라이더는 후속. |
+| 그래프 상호작용·스타일 | 2D 이동/확대, 3D 회전/확대, 홈 복귀, 그래프별 선색·선형·두께·축·격자·색맵·색 막대·등고선 수준 등의 제한 옵션. 식·범위·스타일·실행 상태 저장, 화면의 회전/확대/이동은 저장되지 않음. | R1/R3. Matplotlib 도구와 명령 옵션의 도움말·발견성 개선, 색 대비 확인. 뷰 영속·스타일 UI 편집·주석 등은 후속. |
+| 내보내기 및 가져오기 | `.wun` 저장·열기, 수식 원본 복사, Matplotlib NavigationToolbar 이미지 저장. 전체 노트북 PDF·HTML·LaTeX, 일반 데이터 import/export 및 타 제품 노트북 변환 없음. | R6. 이미지 저장 시 지원 확장자와 생성 파일 확인, `.wun` 저장과 이미지 저장을 UI에서 구분. 나머지 포맷 후속. |
+| 설치·오프라인 | Windows x64 PyInstaller onedir ZIP. Python·Qt·Matplotlib·글꼴·연산 DLL 포함, 별도 개발환경 필요 없음. v0.2.0은 기존 호스트 검증 완료, 별도 Windows 호스트 및 네트워크 단절 확인은 PM 기록상 남아 있음. | R6. 깨끗한 Windows 호스트의 오프라인 첫 시작·글꼴 캐시·도움말·연산·그래프 저장·다른 경로/한국어 경로 확인, 라이선스와 사용 안내 포함. 다른 OS UI, 설치 프로그램·자동 업데이트는 후속. |
+| 고급 확장 | C ABI/Python 브릿지와 자체 명령·세션·그래프 파이프라인. | 행렬·고차 연산 및 동적 수치 계산, 임의 확장 모듈·외부 시스템/데이터 연결, OCR/AI는 별도 기술·정확도·권한 계약과 시험 체계가 선행. 공개판 성능 회귀 및 기본 반응성은 계속 검증. |
+
+WU 근거는 [main.py](../ui/main.py), [formula.py](../ui/formula.py), [plot.py](../ui/plot.py), [plot_widget.py](../ui/plot_widget.py), [advanced_commands.py](../ui/advanced_commands.py), [브랜드 안내](brand.md), [빌드 코드](../tools/build_windows.py), [개발 운영 규칙](development.md)이다. Wolfram의 참고 기능은 [Notebook & Interface Customization](https://reference.wolfram.com/language/guide/NotebookAndInterfaceCustomization.html.en), [Accessibility](https://reference.wolfram.com/language/guide/Accessibility.html.en), [글꼴 확대](https://reference.wolfram.com/language/howto/MakeTheFontsBiggerInMyNotebook.html), [Graphics and Sound](https://reference.wolfram.com/language/tutorial/GraphicsAndSound.html), [Graphics Options & Styling](https://reference.wolfram.com/language/guide/GraphicsOptionsAndStyling.html.en), [3D Graphics Options](https://reference.wolfram.com/language/guide/3DGraphicsOptions.html), [Graphics Importing & Exporting](https://reference.wolfram.com/language/guide/GraphicsImportingAndExporting.html.en), [Interactive Manipulation](https://reference.wolfram.com/language/guide/OptionsAndStylingForInteractiveManipulation.html)에서 확인했다. Wolfram 역시 설치·활성화 후 로컬 계산이 가능하며 온라인 서비스와 문서 설치 방식은 별도 조건이 있다. [오프라인 사용 안내](https://support.wolfram.com/72270?src=mathematica), [다운로드 선택 안내](https://support.wolfram.com/55607?src=installation-mathematica)
+
+## 7. 분할 배정과 공개 전 인수
+
+| 작업 묶음 | 독립 산출물 / 의존성 |
+|---|---|
+| WU-05 R1 | UI 동작·단축키·빈 화면·입력 도구. 공통 창 변경을 먼저 통합한 뒤 R2와 R4를 순차로 연결한다. |
+| WU-05 R2 + WU-07 | 구조 모델·Qt 입력기와 원문 변환 및 실행 계약. 공통 파일 변경을 협의한 뒤 직접 편집·미적분 입력·문서 호환 회귀 단위를 나눈다. |
+| WU-07 R3 | 명령 카탈로그·검증 예제의 독립 데이터/테스트. WU-05는 통합 이후 검색·도움말 창과 삽입·실행 연결. WU-04는 예제 정확도 대조. |
+| WU-05 R4 + WU-07/08 | 번역·설정 기반과 UI 적용. 명령·세션 담당은 각자 소유 파일의 오류 코드·번역 키를 계약에 따라 추가하고 WU-01은 언어/도움말 자원을 패키징. |
+| WU-08 R5 | 실행 번호·복원·세션 상태 계약 독립 변경. WU-05 문서 복구·상태 표시 통합, WU-04 실패 경로 검사. 엔진 오류·취소 계약 변경 시 WU-02 동참. |
+| WU-04/WU-01 R6 | 회귀·사용자 과업 검증과 실제 릴리스 후보 빌드. WU-05 사용자 화면 확인 및 결함 수정, WU-06은 브랜드 변경 요구가 있을 때만 활성화, WU-00이 통합·출시 판단. |
+
+독립 작업은 PM이 변경 소유권 확정 후 기존 담당 Worktree에 배정한다. 실제 사용자 과업은 다음 기준으로 통과 여부를 기록한다.
+
+- 빈 노트북에서 영문/한글 IME로 각각 텍스트를 작성하고 수식 입력에 복귀, 중첩된 분수·근호·지수를 수정하고 원문과 정의역을 확인한다. 실행 결과·단계·오류를 읽고 새 셀로 이동한다.
+- 도움말 검색에서 `Integrate`, `Solve`, `ParametricPlot3D` 예제를 찾아 삽입·실행한다. 모든 공개 명령 예제와 옵션이 현재 문법에 맞는지 자동 테스트한다.
+- `a=5`, `a^2`, `%`, `Out[2]`와 `f[x_]:=x^2+1`을 순차 실행한다. 순서를 변경한 문서와 오류·미실행 셀이 있는 문서를 저장·재열기, 전체 실행, 미저장 복구로 검증한다. v1/v2 문서도 왕복한다.
+- 영어/한국어 전환, 라이트/다크, 확대·고해상도 DPI, 작은 창, 키보드·IME 단축키 및 화면 읽기 도구의 기본 조작을 확인한다. 재시작 시 설정을 복원하고 언어 전환 후에도 계산 원문이 동일해야 한다.
+- 독립 Windows 호스트에서 네트워크를 끈 채 ZIP을 풀고 실행, 연산 DLL·MathText·예제·도움말·3D 렌더·이미지 저장과 라이선스 포함을 확인한다. 일반 사용자에게 위 과업을 수행하게 하고 입력 실패·찾기 어려운 명령·오류 회복 문제를 기록한다.
+- 기존 수학/ABI/Python 회귀와 Qt 테스트, 그래프 표본·문법 및 세션의 기존 시험을 유지한다. PM 기록상 D6-09C는 실제 DLL Qt 회귀 83건 및 라이트/다크 시각 검증을 통과했다. 47개 연산 대표 문서 실행은 D6-02 통합 당시 1.304초였으므로 동일 환경·입력으로 릴리스 후보의 반응성을 비교한다. 이번 조사는 구현·실측 재검증을 수반하지 않는다.
+
+출시 범위와 신규 기능의 통합 시점은 위 기준의 실제 충족 여부와 PM 판단에 따른다.
