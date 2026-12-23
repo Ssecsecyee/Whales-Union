@@ -132,3 +132,79 @@ WU 근거는 [main.py](../ui/main.py), [formula.py](../ui/formula.py), [plot.py]
 - 기존 수학/ABI/Python 회귀와 Qt 테스트, 그래프 표본·문법 및 세션의 기존 시험을 유지한다. PM 기록상 D6-09C는 실제 DLL Qt 회귀 83건 및 라이트/다크 시각 검증을 통과했다. 47개 연산 대표 문서 실행은 D6-02 통합 당시 1.304초였으므로 동일 환경·입력으로 릴리스 후보의 반응성을 비교한다. 이번 조사는 구현·실측 재검증을 수반하지 않는다.
 
 출시 범위와 신규 기능의 통합 시점은 위 기준의 실제 충족 여부와 PM 판단에 따른다.
+
+## 8. 메서드·편집 도구 및 작업 흐름 상세 조사 (D6-12)
+
+기준 커밋은 `eb4908f`다. WU-05(문서·그래프 도구), WU-07(명령·수식 편집), WU-08(평가·세션)이 Wolfram 공식 문서와 현재 구현을 대조했다. 사용자 캡처의 Mathematica 11.3에서는 인라인 그래프 두 개와 간결한 문서 영역을 확인했으며, 현행 공식 문서의 기능과 버전별 추가 기능을 구별한다. Mathematica 실앱에서 동일 조작을 수행한 인수시험은 아직 없다. 목표는 지원된 수학 기능에 대해 익숙한 명령·키보드·마우스 동작을 제공하며 Whales Union 자체 브랜드와 시각 디자인을 적용하는 것이다.
+
+### 8.1 메서드 호환성 및 입력 도우미
+
+다음은 WU-07이 실제 Whales Union DLL·세션으로 확인한 차이와 공개판 인수 목표다. 메서드 범위 확대보다 현재 지원하는 기능의 호출 계약을 우선 일치시킨다.
+
+| 입력 과업 | 현재 결과 | 공개판 목표 |
+|---|---|---|
+| `Sin[Pi/2]` | 기본 연산 오류, 정규화 선택 시 1 | 일반 입력 셀에서 1 |
+| `Solve[x^2==1,x]` | 오류 (`=` 지원) | `==`에 의한 등식, 기존 문서 호환, 실근 ±1 |
+| `D[Sin[x],x]`, `Integrate[Sin[x],{x,0,Pi}]` | 각각 `cos(x)`, 2 | 정상 동작 유지 |
+| `Plot[2x,{x,0,1}]`, `D[Sin[π*x],x]` | 묵시적 곱셈·유니코드 기호 오류 | 지원 범위의 묵시적 곱셈 및 기호 정규화 |
+| `Plot[Sin[x],{x,0,Pi},Axes->False]` | 인수 오류 | 지원 그래프끼리 옵션 계약 통일, 허용값 안내 |
+| `Plot[{Sin[x],Cos[x]},{x,0,Pi}]` | 오류 | 복수 곡선 및 범례, 후속 복수 출력 작업에서 검증 |
+| `?Plot`, `Options[Plot]` | 오류 | 오프라인 함수 도움말 및 지원 옵션 조회 |
+
+공식 명령 이름, 대괄호 함수 호출, 중괄호 목록·범위, `==` 등식, `=` 대입, `:=` 지연 정의, `->` 옵션을 문법 계약에 반영한다. WU의 `Factor[expr,x]` 같은 자체 지원 형식은 도움말에서 설명한다. `SetOptions`, `Show` 및 임의 그래픽 객체·언어 표현식은 후속이다. [Syntax](https://reference.wolfram.com/language/guide/Syntax.html), [Solve](https://reference.wolfram.com/language/ref/Solve.html), [Plot](https://reference.wolfram.com/language/ref/Plot.html), [Options](https://reference.wolfram.com/language/ref/Options.html)
+
+입력 도우미의 노출 흐름은 함수 이름 일부 입력(자동완성 또는 `Ctrl+K`로 명시적 호출) → 후보 선택(Enter/Tab) → 함수 템플릿 요청(`Ctrl+Shift+K`) → 자리 편집(Tab/Shift+Tab) → 실행 순서다. 필수 인수 뒤 쉼표로 해당 함수의 옵션과 값만 제안하며, 대응 괄호 강조와 인수 오류 위치를 제공한다. 빈 셀 클릭만으로 예제와 인수 설명을 띄우지 않는다. 도움말은 함수 선택 후 F1, 후보의 도움말 동작, 검색 또는 `?함수`로 접근하고 영어·한국어 검색과 실행 예제를 지원한다. [Input Assistant](https://reference.wolfram.com/language/tutorial/UsingTheInputAssistant.html), [Function Templates](https://reference.wolfram.com/language/howto/UseFunctionTemplates.html), [Find Help on a Function](https://reference.wolfram.com/language/workflow/FindHelpOnAFunction.html)
+
+### 8.2 편집 도구와 메뉴
+
+메뉴의 기능 분류는 [공식 Menu Items](https://reference.wolfram.com/language/guide/MenuItems.html)를 참고하며 첫 공개판에 실제 연결할 기능을 우선한다. 화면에서 반복되는 버튼은 동일 QAction의 메뉴·단축키·문맥 메뉴로 접근하도록 정리한다.
+
+| 메뉴 | 첫 공개판 연결 범위 |
+|---|---|
+| File | 새 문서, 열기, 저장, 다른 이름으로 저장, 그래프 내보내기 |
+| Edit | 실행 취소·다시 실행, 복사·붙여넣기, 선택, 검색, 환경설정 |
+| Insert | 입력·텍스트 셀, 분수·근호·지수·적분 등의 수식 구조 및 지원 기호 |
+| Format | 기본 셀 스타일, 글꼴, 문서 확대율 등 가독성 설정 |
+| Cell | 셀 선택·삽입·이동·그룹·접기, 결과만 삭제, 분할·병합 검토 |
+| Graphics | 선택 그래프 조작, 크기·스타일·내보내기 |
+| Evaluation | 선택·전체 실행, 제자리 평가, 안전한 대기열 중단, 세션 초기화 |
+| Palettes | 요청 시 열리는 기본 수학 입력 도구 및 특수문자 팔레트 |
+| Window | 문서 확대 및 도구 모음 표시 설정 |
+| Help | 오프라인 명령 검색, 선택 함수 도움말, 실행 예제 |
+
+수식 편집은 부분식에 직접 분수(`Ctrl+/`), 근호(`Ctrl+2`), 지수(`Ctrl+6` 또는 `Ctrl+^`), 아래첨자(`Ctrl+_`)를 삽입하고 `Ctrl+Space`로 상위 구조로 이동하는 경험을 기준으로 한다. `Esc`+`pi`+`Esc` 및 특수문자 팔레트, 명시적으로 선택한 적분 템플릿을 현재 커서에 삽입한다. 중첩 구조의 선택, Undo/Redo, 원문·저장 왕복, IME 및 플랫폼 키 충돌을 검증한다. 미지원 기호·행렬 구조는 계산 지원이 준비되면 연결한다. [Two-Dimensional Expression Input](https://reference.wolfram.com/language/tutorial/TwoDimensionalExpressionInput.html), [Keyboard Shortcut Listing](https://reference.wolfram.com/language/tutorial/KeyboardShortcutListing.html), [Enter Special Characters](https://reference.wolfram.com/language/workflow/EnterSpecialCharacters.html)
+
+### 8.3 문서·그래프 조작 및 출력 표시
+
+| 과업 | 공개판 적용 기준 |
+|---|---|
+| 문서 시작·셀 사이 클릭 | 입력 전 빈 화면의 불필요한 레이블·버튼 최소화. 문서 처음·중간·끝 삽입 위치에서 직접 타이핑하여 셀 생성 |
+| 셀 선택·그룹 | 편집 커서와 셀 전체 선택을 구별. 입력·출력 그룹 접기·펼치기 및 범위 선택 유지. 실행 번호는 본문 주변의 작은 표기로 제공 |
+| 그래프 출력 | 기본 상태에는 그래프 중심. 반복되는 Matplotlib 도구 모음 숨김, 선택·문맥 메뉴에서 이동·확대·초기화·스타일·저장에 접근 |
+| 2D 그래프 | 선택 테두리 및 크기 조절 핸들, 확대·이동과 좌표 확인, 그래프 이미지 저장 |
+| 3D 그래프 | 그래프 안에서 드래그로 회전, 이동·확대·초기 시점 복귀, 크기 변경. 보조키는 실제 플랫폼 시험으로 확정 |
+| 복수 출력 | 함수 목록이 만드는 여러 곡선과 독립 그래프 출력의 가로·세로 배치를 구분. `DensityPlot`과 `Plot3D`를 한 출력에 배치하는 사용자가 제시한 과업을 별도 출력 모델로 검증 |
+| 풀이 | 일반 실행에서 결과와 필요한 수학 조건을 표시. 풀이 제공 가능 시 `Show Steps`를 명시적으로 선택해 펼침. 출력·실행 번호를 유지 |
+
+근거 [Notebook Interface](https://reference.wolfram.com/language/tutorial/UsingANotebookInterface.html), [Cell Groups](https://reference.wolfram.com/language/workflow/OpenAndCloseCellGroups.html), [Resize a Graphic](https://reference.wolfram.com/language/workflow/ResizeAGraphic.html), [Get Coordinates from Graphics](https://reference.wolfram.com/language/workflow/GetCoordinatesFromGraphics.html), [Rotate, Pan and Zoom 3D Graphics](https://reference.wolfram.com/language/workflow/RotatePanAndZoom3DGraphics.html), [GraphicsRow](https://reference.wolfram.com/language/ref/GraphicsRow.html), [Trace](https://reference.wolfram.com/language/ref/Trace.html), [WolframAlpha Notebook Edition](https://support.wolfram.com/48329).
+
+### 8.4 평가와 세션 편집 도구
+
+- `Shift+Enter`와 숫자 패드 Enter는 셀 실행, 일반 Enter는 줄바꿈. 선택 부분식의 `Ctrl+Shift+Enter` 제자리 평가는 현행 전체 실행 단축키와 충돌하므로 분리한다. 선택 범위 실행 및 출력만 삭제·입력 재사용·Undo를 검증한다. [Evaluate in Place](https://reference.wolfram.com/language/ref/menuitem/EvaluateInPlace.html), [Keyboard Shortcuts](https://reference.wolfram.com/language/tutorial/KeyboardShortcutListing.html)
+- `a=5;`는 정의하고 화면 출력을 억제, `a^2`는 25를 반환한다. `f[x_]:=x^2`도 정의 성공 시 별도 출력 없이 실행한다. 화면 출력의 존재와 이력·저장 상태를 별도로 관리하고 기존 `Out[n]` 계약과 호환 검증을 수행한다. [Suppress Output](https://reference.wolfram.com/language/workflow/DoAComputationWithoutDisplayingOutput.html), [SetDelayed](https://reference.wolfram.com/language/ref/SetDelayed.html)
+- 재평가는 최신 출력으로 교체하고 오류·실행 중·저장된 결과를 구분한다. 전체 실행과 명시적 세션 초기화 후 실행을 분리한다. 문서 재열기 시 저장된 출력 및 그래프를 보존하고 커널 재구성 정책은 R5에서 확정한다. 이전 결과 참조가 그래프·오류를 만나는 경우 스칼라 참조 계약을 명시한다. [Evaluation Menu](https://reference.wolfram.com/language/guide/EvaluationMenu.html), [Use Previous Outputs](https://reference.wolfram.com/language/howto/UsePreviousOutputsInAComputation.html), [Quit](https://reference.wolfram.com/language/ref/Quit.html)
+
+11.3과 현행 버전을 구분할 항목은 저장된 In/Out 라벨(11.3), 다국어 Code Captions(11 계열), Drawing Tools에서 Canvas로 전환(13.3), 결과 셀 참조 제안(14.1)이다. 한국어 메뉴와 도움말의 완전한 현지화 여부 및 11.3의 모든 그래프 단축키는 직접 확인되지 않았다. WU의 영어 기본 및 한국어 전환은 독립적인 제품 요구사항이다. [11.3 변경](https://reference.wolfram.com/language/guide/SummaryOfNewFeaturesIn113.html), [Code Captions](https://www.wolfram.com/language/11/user-interface-enhancements/multilingual-code-captions.html), [Drawing Tools](https://reference.wolfram.com/language/tutorial/InteractiveGraphicsPalette), [14.1 발표](https://blog.wolfram.com/2024/07/31/yet-more-new-ideas-and-new-functions-launching-version-14-1-of-wolfram-language-mathematica/).
+
+### 8.5 구현 순서 및 인수
+
+| 순서 | 담당 | 인수 기준 |
+|---|---|---|
+| 1 | WU-05, WU-08 | 문서 직접 삽입, 도구·풀이 기본 표시 축소, 기존 단축키 충돌 해소 및 결과 보존 |
+| 2 | WU-07, WU-02 및 WU-04 | 8.1의 기본 메서드 문법·옵션 차이 해결, 기존 문서·엔진 정확도 회귀 |
+| 3 | WU-05, WU-07 | 중첩 수식/심볼/템플릿 편집, 메뉴·팔레트·실행 가능한 오프라인 도움말 |
+| 4 | WU-05, WU-07, WU-08 | 2D·3D 선택·크기·마우스 조작, 반복 도구 숨김, 복수 곡선·복수 그래프 출력 |
+| 5 | WU-08, WU-05 | 평가·출력 억제·세션/복구·오류 계약 검증 |
+| 6 | WU-05, WU-01, WU-04, WU-00 | 영어/한국어 설정, 접근성, 오프라인 인수 및 패키징 |
+
+R1–R6의 공통 기준을 위의 조작 시험으로 구체화한다. 독립 작업은 병행할 수 있으며 공통 UI 변경은 WU-05 통합 순서에 따른다. 행렬·복소수·고급 연산, 자유 도형 편집, 전체 Wolfram 언어 호환, AI 등의 범위는 후속 릴리스로 관리한다.
