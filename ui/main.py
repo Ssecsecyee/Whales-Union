@@ -71,7 +71,7 @@ class NotebookCommandBar(QToolBar):
 
 
 class EngineThread(QThread):
-    evaluated = Signal(int, object)
+    evaluated = Signal(int, int, object)
     started_cell = Signal(int)
 
     def __init__(self, requests: list[tuple[int, Cell]], session: NotebookSession, parent: QWidget,
@@ -85,9 +85,13 @@ class EngineThread(QThread):
     def run(self):
         if self.reset_session:
             self.session.reset()
+        number = len(self.session.history)
         for index, cell in self.requests:
             self.started_cell.emit(index)
-            self.evaluated.emit(index, self.session.evaluate(cell))
+            output = self.session.evaluate(cell)
+            # Each non-text request records exactly one session history entry.
+            number += 1
+            self.evaluated.emit(index, number, output)
 
 
 class CellWidget(QFrame):
@@ -101,6 +105,8 @@ class CellWidget(QFrame):
     def __init__(self, cell: Cell, number: int, renderer: FormulaRenderer):
         super().__init__()
         self.cell = cell
+        self.execution_number: int | None = None
+        self.output_caption: QLabel | None = None
         self.is_plot = cell.kind in PLOT_KINDS
         self.plot_widget = None
         self.renderer = renderer
@@ -185,10 +191,6 @@ class CellWidget(QFrame):
             self.editor.execute_requested.connect(self.execute_requested)
             self.editor.execute_all_requested.connect(self.execute_all_requested)
         self.editor.setObjectName("note" if cell.kind == "text" else "expression")
-        self.editor.setPlaceholderText({
-            "math": "수식 또는 명령 (예: (x+1)^3, D[Sin[x],x])", "text": "설명이나 메모를 작성하세요",
-            "plot2d": "y = f(x)  예: sin(x)", "plot3d": "z = f(x, y)  예: sin(x)*cos(y)",
-        }[cell.kind])
         self.editor.setAccessibleName(CELL_NAMES[cell.kind] + " 입력")
         self.layout.addWidget(self.editor)
         self.direct_editor: DirectEditor | None = None
@@ -268,11 +270,24 @@ class CellWidget(QFrame):
         self.direct_mode_changed.emit()
 
     def set_number(self, number: int):
-        kind = "수식 입력" if self.cell.kind == "math" else CELL_NAMES[self.cell.kind]
-        text = f"{kind} {number:02d}"
-        self.select_button.setText(text)
-        self.cell_rail.setAccessibleName(f"{text} 셀 선택")
+        # Document position is useful for accessible selection, independently of execution order.
+        text = f"{CELL_NAMES[self.cell.kind]} 셀 {number} 선택"
+        self.select_button.setAccessibleName(text)
+        self.select_button.setToolTip(text)
+        self.cell_rail.setAccessibleName(text)
         self.cell_rail.setToolTip("셀 선택")
+        self.set_execution_number(self.execution_number)
+
+    def set_execution_number(self, number: int | None):
+        self.execution_number = number
+        index = "" if number is None else str(number)
+        if self.cell.kind == "text":
+            self.select_button.setText("텍스트")
+        else:
+            suffix = f" · {CELL_NAMES[self.cell.kind]}" if self.is_plot else ""
+            self.select_button.setText(f"In[{index}]{suffix}")
+        if self.output_caption is not None:
+            self.output_caption.setText(f"Out[{index}]")
 
     def set_selected(self, selected: bool):
         self.setProperty("selected", selected)
@@ -308,6 +323,7 @@ class CellWidget(QFrame):
          self.cell.upper, self.cell.y_lower, self.cell.y_upper) = values
         self.cell.plot_ready = False
         self.cell.output = None
+        self.set_execution_number(None)
         self.update_controls()
         self.render_output()
         self.selected.emit(self)
@@ -337,7 +353,7 @@ class CellWidget(QFrame):
         is_error = isinstance(output, Output) and (
             output.error or output.status in ("INVALID_REQUEST", "ENGINE_ERROR", "INTERNAL_ERROR")
         )
-        self.state.setText("" if output is None else "평가 완료")
+        self.state.setText("")
         if is_error:
             self.state.setText("오류")
         if output == self.rendered_output:
@@ -355,9 +371,12 @@ class CellWidget(QFrame):
         self.plot_widget = None
         self.steps_button = None
         self.steps_box = None
+        self.output_caption = None
         if output is None:
             return
-        self.output_layout.addWidget(label("결과", "outputCaption"))
+        index = "" if self.execution_number is None else str(self.execution_number)
+        self.output_caption = label(f"Out[{index}]", "outputCaption")
+        self.output_layout.addWidget(self.output_caption)
         if is_error:
             self.output_layout.addWidget(label(output.error or output.status, "error"))
             self.output_box.show()
@@ -376,10 +395,6 @@ class CellWidget(QFrame):
 
         if output.expression:
             self.output_layout.addWidget(self.formula(output.expression, name="result", points=16))
-            copy = QPushButton("원본 수식 복사")
-            copy.setObjectName("copy")
-            copy.clicked.connect(lambda: QApplication.clipboard().setText(output.expression))
-            self.output_layout.addWidget(copy, alignment=Qt.AlignmentFlag.AlignLeft)
         if output.status == "NO_REAL_ROOTS":
             self.output_layout.addWidget(label("실수 해가 없습니다."))
         elif output.status == "ALL_REAL_NUMBERS":
@@ -456,7 +471,7 @@ class NotebookWindow(QMainWindow):
         self.preview_timer.timeout.connect(self.show_input_preview)
         self.worker: EngineThread | None = None
         self.advance_after_run: tuple[CellWidget, QWidget | None] | None = None
-        self.pending_results: list[tuple[int, Output | PlotData]] = []
+        self.pending_results: list[tuple[int, int, Output | PlotData]] = []
         self.engine_finished = False
         self.result_timer = QTimer(self)
         self.result_timer.setSingleShot(True)
@@ -514,7 +529,7 @@ class NotebookWindow(QMainWindow):
         self.document_info = label("", "muted")
         self.document_info.setWordWrap(False)
         self.statusBar().addPermanentWidget(self.document_info)
-        self.statusBar().showMessage("준비 · Shift+Enter로 선택한 수식 실행")
+        self.statusBar().showMessage("준비", 3000)
         self.reset_document([Cell()])
         self.set_theme(False)
 
@@ -765,12 +780,14 @@ class NotebookWindow(QMainWindow):
         self.clear_preview()
         if (self.preview_action.isChecked() and self.worker is None and self.active is not None
                 and self.active.direct_editor is None
+                and not self.active.cell.has_saved_result
                 and self.active.cell.kind != "text" and 0 < len(self.active.cell.text) <= 600):
             self.preview_timer.start()
 
     def show_input_preview(self):
         cell = self.active
-        if cell is None or self.worker is not None or not self.preview_action.isChecked():
+        if (cell is None or self.worker is not None or not self.preview_action.isChecked()
+                or cell.cell.has_saved_result):
             return
         source = cell.cell.text
         if not source.strip() or len(source) > 600:
@@ -929,9 +946,7 @@ class NotebookWindow(QMainWindow):
         self.update_title()
 
     def add_plot(self, kind: str):
-        example = ("Plot[Sin[x],{x,-Pi,Pi}]" if kind == "plot2d" else
-                   "Plot3D[Sin[x]*Cos[y],{x,-3,3},{y,-3,3}]")
-        self.insert_cell(Cell(text=example))
+        self.insert_cell(Cell(kind=kind))
 
     def delete_cell(self):
         if self.active is None or self.worker is not None:
@@ -1043,8 +1058,8 @@ class NotebookWindow(QMainWindow):
         widget.state.setText("실행 중… · 이전 결과" if widget.rendered_output is not None else "실행 중…")
         self.statusBar().showMessage(f"셀 {index + 1} 실행 중…")
 
-    def cell_finished(self, index: int, output: Output | PlotData):
-        self.pending_results.append((index, output))
+    def cell_finished(self, index: int, number: int, output: Output | PlotData):
+        self.pending_results.append((index, number, output))
         if not self.result_timer.isActive():
             self.result_timer.start(10)
 
@@ -1056,19 +1071,21 @@ class NotebookWindow(QMainWindow):
     def flush_results(self):
         # Coalesce queued results, then return control to Qt between bounded batches.
         limit = 16
-        if any(not isinstance(output, Output) for _, output in self.pending_results):
+        if any(not isinstance(output, Output) for _, _, output in self.pending_results):
             limit = 2
-        elif all(self.cells[index].rendered_output == output for index, output in self.pending_results):
+        elif all(self.cells[index].rendered_output == output for index, _, output in self.pending_results):
             limit = len(self.pending_results)
         batch = self.pending_results[:limit]
         del self.pending_results[:len(batch)]
         if batch:
             expand_steps = len(self.worker.requests) == 1
-            for index, output in batch:
+            for index, number, output in batch:
                 widget = self.cells[index]
                 if self.worker.restoring:
-                    self.restore_result(widget, output)
+                    if self.restore_result(widget, output):
+                        widget.set_execution_number(number)
                     continue
+                widget.set_execution_number(number)
                 if isinstance(output, Output):
                     widget.cell.output = output
                     widget.cell.plot_ready = False
@@ -1087,23 +1104,25 @@ class NotebookWindow(QMainWindow):
         elif self.engine_finished:
             self.finish_execution()
 
-    def restore_result(self, widget: CellWidget, output: Output | PlotData):
+    def restore_result(self, widget: CellWidget, output: Output | PlotData) -> bool:
         """Reconstruct transient session state while preserving the saved cell."""
         if not widget.cell.plot_ready:
             widget.render_output()
             if output != widget.cell.output:
                 widget.state.setText("세션 재평가 결과 다름 · 저장 결과")
-            return
+                return False
+            return True
         if isinstance(output, Output):
             error = output if output.error else Output("INVALID_REQUEST", error="그래프를 복원할 수 없습니다.")
         else:
             try:
                 widget.render_output(plot=output)
-                return
+                return True
             except Exception as exc:
                 error = Output("INTERNAL_ERROR", error=str(exc))
         widget.render_output(restoration_error=error)
         widget.state.setText("그래프 복원 오류")
+        return False
 
     def finish_execution(self):
         self.worker.deleteLater()
@@ -1111,7 +1130,7 @@ class NotebookWindow(QMainWindow):
         for widget in self.cells:
             widget.set_busy(False)
         self.update_actions()
-        self.statusBar().showMessage("실행 완료 · Shift+Enter로 다시 실행")
+        self.statusBar().showMessage("실행 완료", 3000)
         advance, self.advance_after_run = self.advance_after_run, None
         if advance is None:
             return

@@ -6,7 +6,7 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolb
 from matplotlib.figure import Figure
 import numpy as np
 from PySide6.QtGui import QPalette
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from plot import LINE_COLORS, PlotData
 
@@ -79,9 +79,9 @@ class PlotWidget(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(toolbar)
         if spatial:
-            hint = QLabel("왼쪽 드래그로 회전 · 오른쪽 드래그로 확대 및 축소")
-            hint.setObjectName("muted")
-            layout.addWidget(hint)
+            hint = "왼쪽 드래그로 회전 · 오른쪽 드래그로 확대 및 축소"
+            self.canvas.setToolTip(hint)
+            self.canvas.setAccessibleDescription(hint)
         layout.addWidget(self.canvas)
         self.apply_palette()
 

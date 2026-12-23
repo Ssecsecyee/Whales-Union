@@ -309,6 +309,9 @@ class FormulaLabel(QLabel):
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.setWordWrap(True)
         self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        if name == "result":
+            self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            self.setAccessibleDescription("Ctrl+C로 원본 수식 복사")
         self.setTextFormat(Qt.TextFormat.RichText)
         self.setText(math_html(source))
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -367,6 +370,11 @@ class FormulaLabel(QLabel):
     def keyPressEvent(self, event):
         if event.matches(QKeySequence.StandardKey.Copy) and not self.hasSelectedText():
             QApplication.clipboard().setText(self.source)
+            event.accept()
+            return
+        if event.key() == Qt.Key.Key_Menu or (event.key() == Qt.Key.Key_F10
+                                              and event.modifiers() == Qt.KeyboardModifier.ShiftModifier):
+            self.show_menu(self.rect().center())
             event.accept()
             return
         super().keyPressEvent(event)

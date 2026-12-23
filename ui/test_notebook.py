@@ -396,11 +396,13 @@ class NotebookTests(unittest.TestCase):
         window.plot2d_action.trigger()
         window.plot3d_action.trigger()
         self.assertEqual([widget.cell.kind for widget in window.cells],
-                         ["math", "math", "text", "math", "math", "math"])
-        self.assertEqual(window.cells[3].cell.text, "Plot[Sin[x],{x,-Pi,Pi}]")
-        self.assertEqual(window.cells[4].cell.text, "Plot3D[Sin[x]*Cos[y],{x,-3,3},{y,-3,3}]")
+                         ["math", "math", "text", "plot2d", "plot3d", "math"])
+        for widget in window.cells[1:5]:
+            self.assertEqual(widget.cell.text, "")
+            self.assertEqual(widget.editor.placeholderText(), "")
         self.assertIs(window.cells[-1], last)
-        self.assertEqual(last.select_button.text(), "수식 입력 06")
+        self.assertEqual(last.select_button.text(), "In[]")
+        self.assertIn("6", last.select_button.accessibleName())
         self.assertEqual([window.cell_layout.itemAt(i).widget() for i in range(6)], window.cells)
         first.editor.setPlainText("x\nx+1")
         first.editor.setFocus()
@@ -416,6 +418,70 @@ class NotebookTests(unittest.TestCase):
             path = Path(directory) / "cell-order.wun"
             self.assertTrue(window.write_path(path))
             self.assertEqual(load(path), [widget.cell for widget in window.cells])
+
+    def test_execution_labels_follow_history_and_copy_result(self):
+        window = self.window
+        self.assertEqual(window.cells[0].editor.placeholderText(), "")
+        self.assertEqual(window.cells[0].select_button.text(), "In[]")
+        window.reset_document([Cell(text="x+1"), Cell(kind="text"), Cell(text="2+3"), Cell(text="1/0")])
+        first, note, last, failed = window.cells
+        window.run([2])
+        self.wait_for_engine()
+        self.assertEqual(last.select_button.text(), "In[1]")
+        self.assertEqual(last.output_caption.text(), "Out[1]")
+        self.assertEqual(last.state.text(), "")
+        self.assertEqual(first.select_button.text(), "In[]")
+        result = last.findChild(FormulaLabel, "result")
+        result.setFocus()
+        QTest.keyClick(result, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(QApplication.clipboard().text(), "5")
+        window.run([2])
+        self.wait_for_engine()
+        self.assertEqual(last.output_caption.text(), "Out[2]")
+        self.assertEqual(last.select_button.text(), "In[2]")
+        window.run([3])
+        self.wait_for_engine()
+        self.assertEqual(failed.output_caption.text(), "Out[3]")
+        self.assertEqual(failed.state.text(), "오류")
+        window.run_all()
+        self.wait_for_engine()
+        self.assertEqual([w.execution_number for w in window.cells], [1, None, 2, 3])
+        self.assertEqual(note.select_button.text(), "텍스트")
+        window.select_cell(last)
+        QTest.qWait(300)
+        self.assertIsNone(window.preview_panel)
+        last.editor.setPlainText("6")
+        self.assertEqual(last.select_button.text(), "In[]")
+        self.assertIsNone(last.output_caption)
+
+    def test_empty_graph_insert_keyboard_execution_and_reopen(self):
+        window = self.window
+        window.plot2d_action.trigger()
+        plot = window.active
+        self.assertEqual(plot.cell.text, "")
+        self.assertTrue(plot.editor.hasFocus())
+        plot.editor.setPlainText("sin(x)")
+        QTest.keyClick(plot.editor, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+        self.wait_for_engine()
+        self.assertIsNotNone(plot.plot_widget)
+        self.assertEqual(plot.output_caption.text(), "Out[1]")
+        self.assertEqual(window.active.cell.text, "")
+        window.plot3d_action.trigger()
+        surface = window.active
+        self.assertEqual(surface.cell.text, "")
+        surface.editor.setPlainText("sin(x)*cos(y)")
+        QTest.keyClick(surface.editor, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+        self.wait_for_engine()
+        self.assertIsNotNone(surface.plot_widget)
+        self.assertEqual(surface.output_caption.text(), "Out[2]")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "blank-graphs.wun"
+            self.assertTrue(window.write_path(path))
+            self.assertTrue(window.open_path(path))
+            self.wait_for_engine()
+            restored = [cell for cell in window.cells if cell.is_plot]
+            self.assertEqual([cell.execution_number for cell in restored], [1, 2])
+            self.assertTrue(all(cell.plot_widget is not None for cell in restored))
 
     def test_keyboard_append_preserves_moved_focus(self):
         window = self.window
@@ -724,9 +790,11 @@ window.close()
             self.assertEqual([widget.cell for widget in window.cells], expected)
             self.assertEqual(window.cells[1].cell.output.expression, "25")
             self.assertIn("저장 결과", window.cells[1].state.text())
+            self.assertEqual(window.cells[1].output_caption.text(), "Out[]")
             self.assertTrue(window.cells[2].cell.plot_ready)
             self.assertIsNone(window.cells[2].plot_widget)
             self.assertEqual(window.cells[2].state.text(), "그래프 복원 오류")
+            self.assertEqual(window.cells[2].execution_number, None)
             self.assertFalse(window.dirty)
             self.assertEqual(len(window.session.history), 2)
             window.run_all()
