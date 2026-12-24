@@ -11,10 +11,8 @@ from notebook import Cell
 
 _COMMAND = re.compile(r"\s*([A-Za-z][A-Za-z0-9_]*)\s*(?=\[)")
 _IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
-_TOKEN = re.compile(
-    r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
-    r"|(?P<name>[A-Za-z_][A-Za-z_0-9]*)(?P<opening>\s*[\[(])?"
-)
+_NUMBER = r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
+_TOKEN = re.compile(rf"\s+|{_NUMBER}|[A-Za-z][A-Za-z0-9_]*|π|[+*/^()\[\]-]")
 FUNCTION_ALIASES = {
     "sin": "sin", "cos": "cos", "tan": "tan", "sqrt": "sqrt",
     "exp": "exp", "log": "log", "ln": "log", "abs": "abs",
@@ -70,27 +68,68 @@ def _range(value: str) -> tuple[str, str, str]:
 
 
 def _expression(source: str, axes: dict[str, str] | None = None) -> str:
-    def normalize(token: re.Match[str]) -> str:
-        name, opening = token.group("name", "opening")
-        if name is None:
-            return token[0]
-        if opening and name.lower() in FUNCTION_ALIASES:
-            return FUNCTION_ALIASES[name.lower()] + "("
-        if opening and opening.endswith("["):
-            raise ValueError(f"지원하지 않는 함수입니다 ({name}).")
-        if axes is not None and opening is None:
-            if name in axes:
-                return axes[name]
-            if name in ("x", "y"):
-                raise ValueError(f"그래프 범위에 {name} 변수를 선언하세요.")
-        if name == "Pi":
-            return "pi" + (opening or "")
-        return token[0]
-
-    normalized = _TOKEN.sub(normalize, source)
-    if any(character in normalized for character in "[{},\0") or re.search(r"\(\s*[)\]]", normalized):
+    # Scan whole tokens before inserting multiplication. Never split identifiers
+    # such as xy or alpha_1, or the exponent of a scientific number.
+    matches = list(_TOKEN.finditer(source))
+    if "".join(match[0] for match in matches) != source:
         raise ValueError("명령 안의 수식과 함수 인수를 확인하세요.")
-    return normalized.replace("]", ")")
+    tokens = [match for match in matches if not match[0].isspace()]
+    if not tokens:
+        raise ValueError("명령 안의 수식과 함수 인수를 확인하세요.")
+    result = []
+    closings = []
+    previous = ""
+    previous_kind = ""
+    end = 0
+    for index, match in enumerate(tokens):
+        token = match[0]
+        following = tokens[index + 1][0] if index + 1 < len(tokens) else ""
+        name = bool(_IDENTIFIER.fullmatch(token)) or token == "π"
+        number = bool(re.fullmatch(_NUMBER, token))
+        function = name and following in ("[", "(") and token.lower() in FUNCTION_ALIASES
+        gap = match.start() > end
+        kind = "function" if function else "name" if name else "number" if number else token
+        if previous_kind in ("name", "number", "close") and kind in ("name", "number", "function", "("):
+            if previous_kind == "number" and kind == "number" and not gap:
+                raise ValueError("명령 안의 수식과 함수 인수를 확인하세요.")
+            if kind == "(" and previous_kind == "name" and not gap and len(previous) != 1:
+                raise ValueError(f"지원하지 않는 함수입니다 ({previous}).")
+            result.append("*")
+        if token in ("(", "["):
+            if token == "[" and previous_kind != "function":
+                raise ValueError(f"지원하지 않는 함수입니다 ({previous}).")
+            closings.append(_CLOSING[token])
+            value = "("
+        elif token in (")", "]"):
+            if not closings or closings.pop() != token or previous_kind in ("(", "["):
+                raise ValueError("명령 안의 수식과 함수 인수를 확인하세요.")
+            value, kind = ")", "close"
+        elif function:
+            value = FUNCTION_ALIASES[token.lower()]
+        elif name:
+            value = "pi" if token in ("Pi", "π") else token
+            if axes is not None:
+                if token in axes:
+                    value = axes[token]
+                elif token in ("x", "y"):
+                    raise ValueError(f"그래프 범위에 {token} 변수를 선언하세요.")
+        else:
+            value = token
+        result.append(value)
+        previous, previous_kind, end = token, kind, match.end()
+    if closings:
+        raise ValueError("명령 안의 수식과 함수 인수를 확인하세요.")
+    return "".join(result)
+
+
+def normalize_expression(source: str) -> str:
+    """Normalize a scalar expression without evaluating it or changing stored input.
+
+    Known function calls, π/Pi and token-level implicit products are converted
+    to the existing engine syntax. Assignments, lists and arbitrary calls are
+    outside this scalar contract.
+    """
+    return _expression(source)
 
 
 def _plot_bound(source: str) -> str:
@@ -158,6 +197,8 @@ def parse_command(source: str) -> Cell | None:
     if match is None:
         return None
     command = match[1]
+    if command.lower() in FUNCTION_ALIASES:
+        return None
     if command not in COMMAND_ARITIES:
         raise ValueError(f"지원하지 않는 명령입니다 ({command}).")
     fields = _arguments(source[match.end():].rstrip())
@@ -168,14 +209,18 @@ def parse_command(source: str) -> Cell | None:
     if command in ("Plot", "Plot3D"):
         return _plot_cell(command, fields)
 
+    if command == "Solve":
+        sides = re.split(r"==|=", fields[0])
+        if len(sides) != 2 or not all(side.strip() for side in sides):
+            raise ValueError("방정식에는 등식 하나(== 또는 =)를 입력하세요.")
+        text = "=".join(normalize_expression(side) for side in sides)
+        return Cell(text=text, operation=Operation.SOLVE.name, variable=_variable(fields[1]))
     text = _expression(fields[0])
     if command == "Expand":
         return Cell(text=text, operation=Operation.EXPAND.name)
     if command == "Factor":
         variable = _variable(fields[1]) if len(fields) == 2 else "x"
         return Cell(text=text, operation=Operation.FACTOR.name, variable=variable)
-    if command == "Solve":
-        return Cell(text=text, operation=Operation.SOLVE.name, variable=_variable(fields[1]))
     if command == "D":
         return Cell(text=text, operation=Operation.DIFFERENTIATE.name, variable=_variable(fields[1]))
     if fields[1].startswith("{"):
