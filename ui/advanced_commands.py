@@ -7,7 +7,7 @@ import re
 import numpy as np
 
 from commands import _arguments, _expression, _plot_bound, _range, command_name
-from plot import PlotSpec, PlotStyle, _CONSTANTS, _expression_tree, _value
+from plot import LEGEND_VALUES, MAX_CURVES, MAX_GROUP_PLOTS, PlotSpec, PlotStyle, _CONSTANTS, _expression_tree, _value
 
 
 ADVANCED_GRAPH_COMMANDS = {
@@ -28,12 +28,13 @@ _STYLE_OPTIONS = {
     "Grid": ("grid", "boolean"),
     "ColorBar": ("colorbar", "boolean"),
     "Levels": ("levels", "integer"),
+    "PlotLegends": ("legends", "legend"),
 }
 _COMMON_OPTIONS = {"Axes", "Grid"}
 _CURVE_OPTIONS = _COMMON_OPTIONS | {"LineColor", "LineStyle", "LineWidth"}
 _FIELD_OPTIONS = _COMMON_OPTIONS | {"ColorMap", "ColorBar"}
 _OPTIONS_BY_KIND = {
-    "plot2d": _CURVE_OPTIONS,
+    "plot2d": _CURVE_OPTIONS | {"PlotLegends"},
     "plot3d": _FIELD_OPTIONS,
     "parametric2d": _CURVE_OPTIONS,
     "parametric3d": _CURVE_OPTIONS,
@@ -61,6 +62,8 @@ def _option_value(name: str, value: str, kind: str):
     elif kind == "integer":
         if len(value) <= 3 and _INTEGER.fullmatch(value):
             return int(value)
+    elif kind == "legend" and value in LEGEND_VALUES:
+        return value
     raise ValueError(f"{name} 옵션의 값 형식을 확인하세요.")
 
 
@@ -81,11 +84,11 @@ def _plot_style(fields: list[str], plot_kind: str) -> PlotStyle:
 
 
 def parse_advanced_command(source: str) -> PlotSpec | None:
-    """Return a graph spec for advanced commands and basic plots with options.
+    """Return a graph spec for advanced commands, multi-curve plots or basic options.
 
     ValueError denotes a recognized but invalid command. The notebook may retain
     the original input and use sample_plot_spec() on the returned specification.
-    Basic plots without options return None for legacy parse_command callers.
+    Basic scalar plots without options return None for legacy parse_command callers.
     """
     command = command_name(source)
     if command not in GRAPH_COMMANDS:
@@ -95,12 +98,17 @@ def parse_advanced_command(source: str) -> PlotSpec | None:
     kind, expression_count, range_count = GRAPH_COMMANDS[command]
     fields = _arguments(source[source.index("["):].rstrip())
     required = 1 + range_count
-    if command in BASIC_GRAPH_COMMANDS and len(fields) <= required:
+    curve_list = command == "Plot" and fields[0].startswith("{")
+    if command in BASIC_GRAPH_COMMANDS and len(fields) <= required and not curve_list:
         return None
     if len(fields) < required:
         raise ValueError(f"{command} 명령의 수식과 범위를 확인하세요.")
 
-    if expression_count > 1:
+    if curve_list:
+        expressions = _arguments(fields[0])
+        if not 1 <= len(expressions) <= MAX_CURVES:
+            raise ValueError(f"2D 그래프에는 1~{MAX_CURVES}개의 수식을 입력하세요.")
+    elif expression_count > 1:
         if not fields[0].startswith("{"):
             raise ValueError("매개변수 곡선의 좌표 수식을 중괄호로 묶으세요.")
         expressions = _arguments(fields[0])
@@ -124,3 +132,30 @@ def parse_advanced_command(source: str) -> PlotSpec | None:
         for expression in spec.expressions:
             _value(_expression_tree(expression), variables, [])
     return spec
+
+
+def parse_graph_group(source: str) -> tuple[str, ...] | None:
+    """Extract 2–6 graph commands from a list or GraphicsRow without evaluation.
+
+    Individual sources remain intact for the notebook session to resolve names
+    and ranges before parsing/sampling. Other scalar inputs return None.
+    """
+    source = source.strip()
+    wrapper = command_name(source) == "GraphicsRow"
+    if not wrapper and not source.startswith("{"):
+        return None
+    if len(source) > 8192 * MAX_GROUP_PLOTS:
+        raise ValueError("그래프 묶음 명령이 너무 깁니다.")
+    if wrapper:
+        fields = _arguments(source[source.index("["):])
+        if len(fields) != 1 or not fields[0].startswith("{"):
+            raise ValueError("GraphicsRow에는 그래프 목록을 입력하세요.")
+        source = fields[0]
+    plots = _arguments(source)
+    if not 2 <= len(plots) <= MAX_GROUP_PLOTS:
+        raise ValueError(f"그래프 묶음에는 2~{MAX_GROUP_PLOTS}개의 그래프가 필요합니다.")
+    for plot in plots:
+        if command_name(plot) not in GRAPH_COMMANDS:
+            raise ValueError("그래프 묶음에는 지원하는 그래프 명령만 입력하세요.")
+        _arguments(plot[plot.index("["):])
+    return tuple(plots)

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication, QCompleter, QPlainTextEdit
 
 from advanced_commands import ADVANCED_GRAPH_COMMANDS, GRAPH_COMMANDS, _OPTIONS_BY_KIND, _STYLE_OPTIONS
 from commands import COMMAND_ARITIES, FUNCTION_ALIASES, command_name
-from plot import COLOR_MAPS, LINE_COLORS, LINE_STYLES, PlotStyle
+from plot import COLOR_MAPS, LEGEND_VALUES, LINE_COLORS, LINE_STYLES, PlotStyle
 
 
 @dataclass(frozen=True)
@@ -32,14 +32,15 @@ COMMAND_HELP = {
     "Solve": ("Solve[eq,x]", "2차 이하 방정식의 실근 (== 또는 = 사용)"),
     "D": ("D[expr,x]", "지정 변수로 미분"),
     "Integrate": ("Integrate[expr,x] / Integrate[expr,{x,a,b}]", "부정적분 또는 정적분"),
-    "Plot": ("Plot[expr,{x,a,b}]", "2D 함수 그래프"),
+    "Plot": ("Plot[expr,{x,a,b}]", "2D 함수 그래프 (복수 수식은 목록으로 입력)"),
     "Plot3D": ("Plot3D[expr,{x,a,b},{y,c,d}]", "3D 함수 그래프"),
 }
 _GRAPH_HELP = {
     "parametric2d": "2D 매개변수 곡선", "parametric3d": "3D 매개변수 곡선",
     "density": "밀도 그래프", "contour": "등고선 그래프",
 }
-_STYLE_CHOICES = {"colormap": COLOR_MAPS, "line_color": LINE_COLORS, "line_style": LINE_STYLES}
+_STYLE_CHOICES = {"colormap": COLOR_MAPS, "line_color": LINE_COLORS,
+                  "line_style": LINE_STYLES, "legends": LEGEND_VALUES}
 for name, (kind, expression_count, range_count) in ADVANCED_GRAPH_COMMANDS.items():
     coordinates = ",".join(("fx", "fy", "fz")[:expression_count])
     expressions = "expr" if expression_count == 1 else f"{{{coordinates}}}"
@@ -128,7 +129,7 @@ def _option_entries(before: str) -> list[CompletionEntry] | None:
         attribute, value_type = _STYLE_OPTIONS[name]
         if quote and value_type != "string":
             return []
-        values = (_STYLE_CHOICES[attribute] if value_type == "string" else
+        values = (_STYLE_CHOICES[attribute] if value_type in ("string", "legend") else
                   ("True", "False") if value_type == "boolean" else
                   (str(getattr(defaults, attribute)),))
         return [CompletionEntry(value, f'{name}->"{value}"' if value_type == "string" else f"{name}->{value}",
