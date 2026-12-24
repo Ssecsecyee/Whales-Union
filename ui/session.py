@@ -13,7 +13,8 @@ and function definitions); % refers to the latest referenceable result.
 The default operation preserves polynomial stepwise expansion and uses the
 exact real normalizer for supported elementary functions and real expressions.
 The pi symbol and permitted implicit products are normalized token by token.
-Graph commands return transient PlotData with scalar references disabled.
+Graph commands return transient PlotData or PlotGroup without scalar history.
+A group samples its graphs within one evaluation and records one attempt.
 Advanced graph coordinate expressions and ranges are resolved in this session;
 style options retain their literal values and the source cell is untouched.
 Reset before replaying a document. Call evaluate serially for a session.
@@ -26,13 +27,15 @@ from dataclasses import dataclass, replace
 
 from whales_union import Engine, Operation
 
-from advanced_commands import ADVANCED_GRAPH_COMMANDS, GRAPH_COMMANDS, parse_advanced_command
+from advanced_commands import (
+    ADVANCED_GRAPH_COMMANDS, GRAPH_COMMANDS, parse_advanced_command, parse_graph_group,
+)
 from commands import (
     COMMAND_ARITIES, FUNCTION_ALIASES, _arguments, _range, _variable, command_name,
-    normalize_expression, parse_command,
+    normalize_expression, parse_command, plot_axis_names,
 )
 from notebook import Cell, Output, PLOT_KINDS, VARIABLE_OPERATIONS
-from plot import PlotData, PlotSpec, sample_plot, sample_plot_spec
+from plot import MAX_CURVES, PlotData, PlotGroup, PlotSpec, sample_plot, sample_plot_spec
 
 
 _IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
@@ -44,7 +47,7 @@ _TOKEN = re.compile(
     r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
     r"|[A-Za-z][A-Za-z0-9_]*|==|[^\s]"
 )
-_RESERVED = set(COMMAND_ARITIES) | set(ADVANCED_GRAPH_COMMANDS) | {"Out", "pi", "Pi", "E", "e"}
+_RESERVED = set(COMMAND_ARITIES) | set(GRAPH_COMMANDS) | {"GraphicsRow", "Out", "pi", "Pi", "E", "e"}
 _REAL_FUNCTIONS = set(FUNCTION_ALIASES.values())
 _REAL_CONSTANTS = {"pi", "E"}
 _MAX_EXPRESSION = 8192
@@ -257,20 +260,27 @@ class NotebookSession:
             fields[1:] = self._expanded_ranges(ranges, numeric=numeric)
         return parse_command(name + "[" + ",".join(fields) + "]")
 
-    def _advanced_command(self, source: str, name: str, fields: list[str]) -> PlotSpec:
+    def _graph_request(self, source: str, name: str) -> Cell | PlotSpec:
         if len(source) > _MAX_EXPRESSION:
             raise ValueError("그래프 명령이 너무 깁니다.")
         _, expression_count, range_count = GRAPH_COMMANDS[name]
+        fields = _arguments(source[source.index("["):].rstrip())
         required = 1 + range_count
         if len(fields) < required:
             raise ValueError(f"{name} 명령의 수식과 범위를 확인하세요.")
+        curve_list = name == "Plot" and fields[0].startswith("{")
+        if name not in ADVANCED_GRAPH_COMMANDS and len(fields) == required and not curve_list:
+            return self._command(source, name)
+
         ranges = [_range(field) for field in fields[1:required]]
         scope = self._bound_scope([variable for variable, _, _ in ranges])
-        if expression_count > 1:
+        if curve_list or expression_count > 1:
             if not fields[0].startswith("{"):
                 raise ValueError("매개변수 곡선의 좌표 수식을 중괄호로 묶으세요.")
             expressions = _arguments(fields[0])
-            if len(expressions) != expression_count:
+            if curve_list and len(expressions) > MAX_CURVES:
+                raise ValueError(f"2D 그래프에는 1~{MAX_CURVES}개의 수식을 입력하세요.")
+            if not curve_list and len(expressions) != expression_count:
                 raise ValueError(f"매개변수 곡선에는 좌표 수식 {expression_count}개가 필요합니다.")
             resolved = [self._expand(expression, scope, numeric=True) for expression in expressions]
             fields[0] = "{" + ",".join(resolved) + "}"
@@ -281,12 +291,28 @@ class NotebookSession:
         # Forward the option fields verbatim without session substitution.
         return parse_advanced_command(name + "[" + ",".join(fields) + "]")
 
+    def _sample_group(self, sources: tuple[str, ...]) -> PlotGroup:
+        plots = []
+        for index, source in enumerate(sources, 1):
+            name = command_name(source)
+            try:
+                if name not in GRAPH_COMMANDS:
+                    raise ValueError("지원하는 그래프 명령을 입력하세요.")
+                request = self._graph_request(source, name)
+                if isinstance(request, PlotSpec):
+                    data = sample_plot_spec(request)
+                else:
+                    data = sample_plot(request)
+                    data.axis_names = (*plot_axis_names(source), "z")
+                plots.append(data)
+            except ValueError as exc:
+                raise ValueError(f"그래프 묶음의 {index}번째 항목 ({name}): {exc}") from exc
+        return PlotGroup(tuple(plots))
+
     def _request(self, cell: Cell) -> Cell | PlotSpec:
         name = command_name(cell.text) if cell.kind == "math" else None
         if name in GRAPH_COMMANDS:
-            fields = _arguments(cell.text[cell.text.index("["):].rstrip())
-            if name in ADVANCED_GRAPH_COMMANDS or len(fields) > 1 + GRAPH_COMMANDS[name][2]:
-                return self._advanced_command(cell.text, name, fields)
+            return self._graph_request(cell.text, name)
         if name in COMMAND_ARITIES:
             return self._command(cell.text, name)
         if cell.kind in PLOT_KINDS:
@@ -392,7 +418,7 @@ class NotebookSession:
         return bool(names.intersection(self._variables) or names.intersection(self._functions)
                     or "%" in source or "Out" in names)
 
-    def evaluate(self, cell: Cell) -> Output | PlotData | None:
+    def evaluate(self, cell: Cell) -> Output | PlotData | PlotGroup | None:
         """Evaluate a source cell without mutating it; log one non-text attempt."""
         if cell.kind == "text":
             return None
@@ -416,6 +442,9 @@ class NotebookSession:
             )
             if definition is not None:
                 output, kind = self._define(definition)
+            elif cell.kind == "math" and (group := parse_graph_group(cell.text)) is not None:
+                output = self._sample_group(group)
+                kind = "plot"
             else:
                 request = self._request(cell)
                 if isinstance(request, PlotSpec):

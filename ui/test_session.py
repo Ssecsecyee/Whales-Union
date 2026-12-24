@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bindings" / "pytho
 from whales_union import Engine, Operation
 
 from notebook import Cell, encode
-from plot import PlotStyle
+from plot import PlotGroup, PlotStyle
 from session import HistoryEntry, NotebookSession
 
 
@@ -220,6 +220,73 @@ class SessionTests(unittest.TestCase):
         self.result("f(x)=a*x", "(2/3)*x")
         graph = self.evaluate("f(x)+1e-3", kind="plot2d", lower="-a", upper="a")
         np.testing.assert_allclose(graph.y, (2/3)*graph.x + 1e-3)
+
+    def test_multicurve_plot_resolves_functions_ranges_and_local_axis(self):
+        self.result("t=2", "2")
+        self.result("f(u)=u^2", "u^2")
+        self.result("g(u)=2u", "2*u")
+        for options in ("", ",PlotLegends->Automatic"):
+            with self.subTest(options=options):
+                source = Cell(text=f"Plot[{{f[t],g[t]+Out[1]}},{{t,-t,Out[1]}}{options}]")
+                before = encode([source])
+                plot = self.session.evaluate(source)
+                self.assertEqual(plot.axis_names, ("t", "y", "z"))
+                self.assertEqual(tuple(plot.x[[0, -1]]), (-2, 2))
+                self.assertEqual(len(plot.curves), 2)
+                np.testing.assert_allclose(plot.curves[0], plot.x**2)
+                np.testing.assert_allclose(plot.curves[1], 2*plot.x + 2)
+                self.assertEqual(plot.style.legends == "Automatic", bool(options))
+                self.assertEqual(encode([source]), before)
+        self.result("t", "2")
+
+    def test_graph_group_samples_mixed_graphs_with_one_history_entry(self):
+        self.result("a=2", "2")
+        self.result("f(t)=a*t", "2*t")
+        plots = ('{Plot[f[u],{u,0,Out[1]}],'
+                 'Plot[{f[v],v^2},{v,0,%},Axes->False],'
+                 'ParametricPlot3D[{Cos[t],Sin[t],f[t]},{t,0,a}]}')
+        for source in (plots, f"GraphicsRow[{plots}]"):
+            with self.subTest(source=source):
+                cell = Cell(text=source)
+                before = encode([cell])
+                history = self.session.history
+                group = self.session.evaluate(cell)
+                self.assertIsInstance(group, PlotGroup)
+                self.assertEqual(group.layout, "row")
+                line, curves, helix = group.plots
+                self.assertEqual(line.axis_names, ("u", "y", "z"))
+                self.assertEqual(curves.axis_names, ("v", "y", "z"))
+                self.assertFalse(curves.style.axes)
+                np.testing.assert_allclose(line.y, 2*line.x)
+                np.testing.assert_allclose(curves.curves[1], curves.x**2)
+                np.testing.assert_allclose(helix.x, np.cos(helix.z/2))
+                self.assertEqual(self.session.history, (*history, HistoryEntry("plot")))
+                self.assertEqual(encode([cell]), before)
+        self.assertEqual(self.evaluate("Out[3]").status, "INVALID_REQUEST")
+        self.result("%", "2")
+
+    def test_graph_group_error_is_atomic_and_identifies_invalid_graph(self):
+        self.result("a=2", "2")
+        self.result("f(t)=a*t", "2*t")
+        valid = "Plot[f[t],{t,0,a}]"
+        for source, diagnostic in (
+            (f"{{{valid},Plot[Out[3],{{x,0,1}}]}}", "2번째"),
+            (f"{{{valid},a=99}}", "그래프 명령만"),
+            (f"{{{valid},Expand[(a+1)^2]}}", "그래프 명령만"),
+            (f"{{{valid},GraphicsRow[{{{valid},{valid}}}]}}", "그래프 명령만"),
+            (f"{{{valid},Plot[a=99,{{t,0,1}}]}}", "2번째"),
+            (f"{{{valid},Plot[1/0,{{x,0,1}}]}}", "2번째"),
+            (f"{{{valid}}}", "2~"),
+            ("GraphicsRow=3", "예약어"),
+        ):
+            with self.subTest(source=source):
+                history = self.session.history
+                output = self.evaluate(source)
+                self.assertEqual(output.status, "INVALID_REQUEST", output.error)
+                self.assertIn(diagnostic, output.error)
+                self.assertEqual(self.session.history, (*history, HistoryEntry("error")))
+        self.result("%", "2")
+        self.result("f[3]", "6")
 
     def test_parametric_plot_local_axis_and_literal_options(self):
         self.result("t=3", "3")
