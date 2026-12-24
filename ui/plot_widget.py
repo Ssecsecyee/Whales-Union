@@ -5,14 +5,57 @@ import matplotlib
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
 from matplotlib.figure import Figure
 import numpy as np
-from PySide6.QtGui import QPalette
-from PySide6.QtWidgets import QVBoxLayout, QWidget
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QAction, QPalette
+from PySide6.QtWidgets import QFrame, QGridLayout, QMenu, QSizePolicy, QVBoxLayout, QWidget
 
-from plot import LINE_COLORS, PlotData
+from plot import LINE_COLORS, PlotData, PlotGroup
 
 
 class SurfaceToolbar(NavigationToolbar2QT):
     toolitems = tuple(item for item in NavigationToolbar2QT.toolitems if item[0] in ("Home", "Save"))
+
+
+class PlotCanvas(FigureCanvasQTAgg):
+    def mousePressEvent(self, event):
+        self.setFocus(Qt.FocusReason.MouseFocusReason)
+        if event.button() == Qt.MouseButton.RightButton:
+            self.right_press = event.position()
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        super().mouseReleaseEvent(event)
+        if event.button() == Qt.MouseButton.RightButton:
+            start = getattr(self, "right_press", event.position())
+            if (event.position() - start).manhattanLength() < 6:
+                self.parentWidget().show_plot_menu(event.globalPosition().toPoint())
+
+    def contextMenuEvent(self, event):
+        # A right drag is already used for zoom. Only a click opens the menu.
+        if event.reason() == event.Reason.Keyboard:
+            self.parentWidget().show_plot_menu(self.mapToGlobal(self.rect().center()))
+        event.accept()
+
+
+class PlotResizeHandle(QFrame):
+    def __init__(self, canvas):
+        super().__init__()
+        self.canvas = canvas
+        self.setFixedHeight(5)
+        self.setCursor(Qt.CursorShape.SizeVerCursor)
+        self.setToolTip("드래그하여 그래프 높이 조절")
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.start_y = event.globalPosition().y()
+            self.start_height = self.canvas.height()
+            event.accept()
+
+    def mouseMoveEvent(self, event):
+        if event.buttons() & Qt.MouseButton.LeftButton:
+            delta = round(event.globalPosition().y() - self.start_y)
+            self.canvas.setFixedHeight(max(240, min(900, self.start_height + delta)))
+            event.accept()
 
 
 class PlotWidget(QWidget):
@@ -23,7 +66,9 @@ class PlotWidget(QWidget):
         spatial = kind in ("plot3d", "parametric3d")
         self.figure = Figure()
         self.figure.subplots_adjust(left=0.12, right=0.93, bottom=0.17, top=0.94)
-        self.canvas = FigureCanvasQTAgg(self.figure)
+        self.canvas = PlotCanvas(self.figure)
+        self.canvas.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.canvas.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         self.canvas.setAccessibleName({
             "plot2d": "2D 함수 그래프", "plot3d": "3D 함수 그래프",
             "parametric2d": "2D 매개변수 곡선", "parametric3d": "3D 매개변수 곡선",
@@ -38,7 +83,22 @@ class PlotWidget(QWidget):
         if kind == "parametric3d":
             self.axes.plot(data.x, data.y, data.z, **line_options)
         elif kind in ("plot2d", "parametric2d"):
-            self.axes.plot(data.x, data.y, **line_options)
+            if data.curves:
+                colors = tuple(LINE_COLORS.values())
+                first = colors.index(line_options["color"])
+                for index, curve in enumerate(data.curves):
+                    options = dict(line_options, color=colors[(first + index) % len(colors)])
+                    if data.curve_labels:
+                        options["label"] = data.curve_labels[index]
+                    self.axes.plot(data.x, curve, **options)
+                if data.curve_labels:
+                    self.axes.legend()
+            else:
+                if data.curve_labels:
+                    line_options["label"] = data.curve_labels[0]
+                self.axes.plot(data.x, data.y, **line_options)
+                if data.curve_labels:
+                    self.axes.legend()
             if kind == "plot2d":
                 self.axes.set_xlim(data.x[0], data.x[-1])
             else:
@@ -72,18 +132,43 @@ class PlotWidget(QWidget):
         self.axes.grid(style.grid, **({"alpha": 0.35} if style.grid else {}))
         if not style.axes:
             self.axes.set_axis_off()
-        toolbar = SurfaceToolbar(self.canvas, self) if spatial else NavigationToolbar2QT(self.canvas, self)
-        toolbar.update()
-        toolbar.push_current()
+        self.toolbar = SurfaceToolbar(self.canvas, self) if spatial else NavigationToolbar2QT(self.canvas, self)
+        self.toolbar.hide()
+        self.toolbar.update()
+        self.toolbar.push_current()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(toolbar)
+        hint = "우클릭 또는 Shift+F10으로 그래프 도구 열기"
         if spatial:
-            hint = "왼쪽 드래그로 회전 · 오른쪽 드래그로 확대 및 축소"
-            self.canvas.setToolTip(hint)
-            self.canvas.setAccessibleDescription(hint)
+            hint = "왼쪽 드래그로 회전 · 오른쪽 드래그로 확대 · " + hint
+        self.canvas.setToolTip(hint)
+        self.canvas.setAccessibleDescription(hint)
         layout.addWidget(self.canvas)
+        layout.addWidget(PlotResizeHandle(self.canvas))
         self.apply_palette()
+
+    def show_plot_menu(self, position):
+        menu = QMenu(self)
+        captions = {
+            "Home": "보기 초기화", "Back": "이전 보기", "Forward": "다음 보기",
+            "Pan": "이동", "Zoom": "영역 확대", "Subplots": "그래프 여백",
+            "Customize": "축·곡선 설정", "Save": "이미지 저장…",
+        }
+        for action in self.toolbar.actions():
+            caption = captions.get(action.text())
+            if caption is None:
+                continue
+            item = QAction(caption, menu)
+            item.setCheckable(action.isCheckable())
+            item.setChecked(action.isChecked())
+            item.setEnabled(action.isEnabled())
+            item.triggered.connect(action.trigger)
+            menu.addAction(item)
+        size_menu = menu.addMenu("그래프 크기")
+        for title, height in (("작게", 240), ("보통", 360), ("크게", 520)):
+            size_menu.addAction(title, lambda h=height: self.canvas.setFixedHeight(h))
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.popup(position)
 
     def apply_palette(self):
         palette = self.palette()
@@ -105,4 +190,40 @@ class PlotWidget(QWidget):
         if self.colorbar is not None:
             self.colorbar.ax.tick_params(colors=foreground)
             self.colorbar.outline.set_edgecolor(foreground)
+        legend = self.axes.get_legend()
+        if legend is not None:
+            legend.get_frame().set_facecolor(background)
+            for caption in legend.get_texts():
+                caption.set_color(foreground)
         self.canvas.draw_idle()
+
+
+class PlotGroupWidget(QWidget):
+    def __init__(self, data: PlotGroup):
+        super().__init__()
+        self.plots = tuple(PlotWidget(plot) for plot in data.plots)
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(6)
+        self.columns = 0
+        self.arrange()
+
+    def arrange(self):
+        columns = min(len(self.plots), max(1, self.width() // 300))
+        if self.columns == columns:
+            return
+        for plot in self.plots:
+            self.grid.removeWidget(plot)
+        for column in range(len(self.plots)):
+            self.grid.setColumnStretch(column, int(column < columns))
+        for index, plot in enumerate(self.plots):
+            self.grid.addWidget(plot, index // columns, index % columns)
+        self.columns = columns
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.arrange()
+
+    def apply_palette(self):
+        for plot in self.plots:
+            plot.apply_palette()

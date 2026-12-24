@@ -29,7 +29,7 @@ from formula import FormulaLabel, FormulaRenderer, math_html, to_mathtext
 from session import NotebookSession
 
 if TYPE_CHECKING:
-    from plot import PlotData
+    from plot import PlotData, PlotGroup
 
 
 CELL_NAMES = {"math": "수식", "text": "텍스트", "plot2d": "2D 그래프", "plot3d": "3D 그래프"}
@@ -201,7 +201,7 @@ class CellWidget(QFrame):
         self.output_layout.setSpacing(2)
         self.layout.addWidget(self.output_box)
         self.output_box.hide()
-        self.rendered_output: Output | PlotData | None = None
+        self.rendered_output: Output | PlotData | PlotGroup | None = None
         self.steps_button: QPushButton | None = None
         self.steps_box: QWidget | None = None
         self.controls.setVisible(cell.kind != "text")
@@ -345,7 +345,7 @@ class CellWidget(QFrame):
                     self.cell.input_operation >= Operation.NORMALIZE_CALCULUS)
         return FormulaLabel(expression, self.renderer, calculus=calculus, name=name, points=points)
 
-    def render_output(self, *, expand_steps=False, plot: PlotData | None = None,
+    def render_output(self, *, expand_steps=False, plot: PlotData | PlotGroup | None = None,
                       restoration_error: Output | None = None):
         output = self.cell.output if plot is None else plot
         if restoration_error is not None:
@@ -382,13 +382,17 @@ class CellWidget(QFrame):
             self.output_box.show()
             return
         if plot is not None:
-            from plot_widget import PlotWidget
+            from plot import PlotGroup
+            from plot_widget import PlotGroupWidget, PlotWidget
 
-            self.plot_widget = PlotWidget(plot)
-            if self.cell.kind == "math" and command_name(self.cell.text) in ("Plot", "Plot3D"):
-                x_name, y_name = plot_axis_names(self.cell.text)
-                self.plot_widget.axes.set_xlabel(x_name)
-                self.plot_widget.axes.set_ylabel(y_name)
+            if isinstance(plot, PlotGroup):
+                self.plot_widget = PlotGroupWidget(plot)
+            else:
+                self.plot_widget = PlotWidget(plot)
+                if self.cell.kind == "math" and command_name(self.cell.text) in ("Plot", "Plot3D"):
+                    x_name, y_name = plot_axis_names(self.cell.text)
+                    self.plot_widget.axes.set_xlabel(x_name)
+                    self.plot_widget.axes.set_ylabel(y_name)
             self.output_layout.addWidget(self.plot_widget)
             self.output_box.show()
             return
@@ -471,7 +475,7 @@ class NotebookWindow(QMainWindow):
         self.preview_timer.timeout.connect(self.show_input_preview)
         self.worker: EngineThread | None = None
         self.advance_after_run: tuple[CellWidget, QWidget | None] | None = None
-        self.pending_results: list[tuple[int, int, Output | PlotData]] = []
+        self.pending_results: list[tuple[int, int, Output | PlotData | PlotGroup]] = []
         self.engine_finished = False
         self.result_timer = QTimer(self)
         self.result_timer.setSingleShot(True)
@@ -1058,7 +1062,7 @@ class NotebookWindow(QMainWindow):
         widget.state.setText("실행 중… · 이전 결과" if widget.rendered_output is not None else "실행 중…")
         self.statusBar().showMessage(f"셀 {index + 1} 실행 중…")
 
-    def cell_finished(self, index: int, number: int, output: Output | PlotData):
+    def cell_finished(self, index: int, number: int, output: Output | PlotData | PlotGroup):
         self.pending_results.append((index, number, output))
         if not self.result_timer.isActive():
             self.result_timer.start(10)
@@ -1104,7 +1108,7 @@ class NotebookWindow(QMainWindow):
         elif self.engine_finished:
             self.finish_execution()
 
-    def restore_result(self, widget: CellWidget, output: Output | PlotData) -> bool:
+    def restore_result(self, widget: CellWidget, output: Output | PlotData | PlotGroup) -> bool:
         """Reconstruct transient session state while preserving the saved cell."""
         if not widget.cell.plot_ready:
             widget.render_output()
