@@ -12,7 +12,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPlainTextEdit, QVBoxLayout, QWidget
 
 from main import ExpressionEditor, NotebookWindow
-from advanced_commands import ADVANCED_GRAPH_COMMANDS, _OPTIONS_BY_KIND, parse_advanced_command
+from advanced_commands import ADVANCED_GRAPH_COMMANDS, GRAPH_COMMANDS, _OPTIONS_BY_KIND, parse_advanced_command
 from commands import COMMAND_ARITIES, FUNCTION_ALIASES, parse_command
 from completion import COMMAND_HELP, attach, completion_entries
 from plot import COLOR_MAPS, LINE_COLORS, LINE_STYLES, PlotStyle
@@ -45,17 +45,19 @@ class CatalogTests(unittest.TestCase):
 
     def test_advanced_signatures_and_style_examples_execute_with_parser(self):
         sources = {
+            "Plot": ("Sin[x],{x,0,Pi}", "expr,{x,a,b}"),
+            "Plot3D": ("x*y,{x,0,1},{y,0,1}", "expr,{x,a,b},{y,c,d}"),
             "ParametricPlot": ("{Cos[t],Sin[t]},{t,0,Pi}", "{fx,fy},{t,a,b}"),
             "ParametricPlot3D": ("{Cos[t],Sin[t],t},{t,0,Pi}", "{fx,fy,fz},{t,a,b}"),
             "DensityPlot": ("Sin[x]*Cos[y],{x,-1,1},{y,-1,1}", "expr,{x,a,b},{y,c,d}"),
             "ContourPlot": ("x^2+y^2,{x,-1,1},{y,-1,1}", "expr,{x,a,b},{y,c,d}"),
         }
         for entry in completion_entries(""):
-            if entry.name not in ADVANCED_GRAPH_COMMANDS:
+            if entry.name not in GRAPH_COMMANDS:
                 self.assertFalse(entry.details)
                 continue
             with self.subTest(command=entry.name):
-                kind = ADVANCED_GRAPH_COMMANDS[entry.name][0]
+                kind = GRAPH_COMMANDS[entry.name][0]
                 arguments, signature = sources[entry.name]
                 self.assertEqual(entry.signature, f"{entry.name}[{signature}]")
                 examples = [line.split(" (", 1)[0] for line in entry.details.splitlines()[1:]]
@@ -67,6 +69,19 @@ class CatalogTests(unittest.TestCase):
                                         ("LineStyle", LINE_STYLES)):
                     if option in _OPTIONS_BY_KIND[kind]:
                         self.assertIn(", ".join(choices), entry.details)
+
+    def test_style_option_candidates_are_contextual(self):
+        entries = completion_entries("Plot[x,{x,0,1},")
+        self.assertEqual({entry.name for entry in entries}, _OPTIONS_BY_KIND["plot2d"])
+        self.assertEqual({entry.name for entry in completion_entries("Plot[x,{x,0,1},Axes->False,")},
+                         _OPTIONS_BY_KIND["plot2d"] - {"Axes"})
+        self.assertTrue(all(entry.opening == "[" for entry in completion_entries("Plot[x,{x,0,")))
+        self.assertEqual({entry.name for entry in completion_entries("Plot3D[x*y,{x,0,1},{y,0,1},")},
+                         _OPTIONS_BY_KIND["plot3d"])
+        self.assertEqual({entry.name for entry in completion_entries("Plot[x,{x,0,1},Axes->")},
+                         {"True", "False"})
+        self.assertEqual({entry.name for entry in completion_entries('Plot[x,{x,0,1},LineColor->"')},
+                         set(LINE_COLORS))
 
 
 class CompletionQtTests(unittest.TestCase):
@@ -151,6 +166,31 @@ class CompletionQtTests(unittest.TestCase):
         self.assertTrue(self.controller.popup.isVisible())
         QTest.keyClick(self.editor, Qt.Key.Key_Tab)
         self.assertEqual(self.editor.toPlainText(), "Plot[Sin[x],{x,0,1}]")
+
+    def test_option_popup_after_comma_inserts_editable_default(self):
+        self.editor.setPlainText("Plot[x,{x,0,1}]")
+        cursor = self.editor.textCursor()
+        cursor.setPosition(len(self.editor.toPlainText()) - 1)
+        self.editor.setTextCursor(cursor)
+        self.type_text(",")
+        self.assertTrue(self.controller.popup.isVisible())
+        self.assertEqual(self.controller.completer.completionCount(), 5)
+        self.type_text("Ax")
+        self.assertTrue(self.controller.popup.isVisible())
+        QTest.keyClick(self.editor, Qt.Key.Key_Tab)
+        self.assertEqual(self.editor.toPlainText(), "Plot[x,{x,0,1},Axes->True]")
+        self.assertEqual(self.editor.textCursor().selectedText(), "True")
+        self.type_text("False")
+        self.assertFalse(parse_advanced_command(self.editor.toPlainText()).style.axes)
+        self.editor.setPlainText('Plot[x,{x,0,1},LineColor->""]')
+        cursor = self.editor.textCursor()
+        cursor.setPosition(len(self.editor.toPlainText()) - 2)
+        self.editor.setTextCursor(cursor)
+        self.type_text("re")
+        self.assertTrue(self.controller.popup.isVisible())
+        QTest.keyClick(self.editor, Qt.Key.Key_Return)
+        self.assertEqual(self.editor.toPlainText(), 'Plot[x,{x,0,1},LineColor->"red"]')
+        self.assertEqual(parse_advanced_command(self.editor.toPlainText()).style.line_color, "red")
 
     def test_mouse_accepts_popup_and_focus_change_dismisses_it(self):
         self.type_text("Fa")

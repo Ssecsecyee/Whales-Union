@@ -11,7 +11,7 @@ from PySide6.QtGui import QColor, QFont, QPalette, QStandardItem, QStandardItemM
 from PySide6.QtGui import QSyntaxHighlighter, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import QApplication, QCompleter, QPlainTextEdit
 
-from advanced_commands import ADVANCED_GRAPH_COMMANDS, _OPTIONS_BY_KIND, _STYLE_OPTIONS
+from advanced_commands import ADVANCED_GRAPH_COMMANDS, GRAPH_COMMANDS, _OPTIONS_BY_KIND, _STYLE_OPTIONS
 from commands import COMMAND_ARITIES, FUNCTION_ALIASES, command_name
 from plot import COLOR_MAPS, LINE_COLORS, LINE_STYLES, PlotStyle
 
@@ -23,12 +23,13 @@ class CompletionEntry:
     help: str
     opening: str
     details: str = ""
+    value: str = ""
 
 
 COMMAND_HELP = {
     "Expand": ("Expand[expr]", "다항식 전개"),
     "Factor": ("Factor[expr] / Factor[expr,x]", "지정 변수의 다항식 인수분해"),
-    "Solve": ("Solve[eq,x]", "2차 이하 방정식의 실근 (등호 = 사용)"),
+    "Solve": ("Solve[eq,x]", "2차 이하 방정식의 실근 (== 또는 = 사용)"),
     "D": ("D[expr,x]", "지정 변수로 미분"),
     "Integrate": ("Integrate[expr,x] / Integrate[expr,{x,a,b}]", "부정적분 또는 정적분"),
     "Plot": ("Plot[expr,{x,a,b}]", "2D 함수 그래프"),
@@ -38,6 +39,7 @@ _GRAPH_HELP = {
     "parametric2d": "2D 매개변수 곡선", "parametric3d": "3D 매개변수 곡선",
     "density": "밀도 그래프", "contour": "등고선 그래프",
 }
+_STYLE_CHOICES = {"colormap": COLOR_MAPS, "line_color": LINE_COLORS, "line_style": LINE_STYLES}
 for name, (kind, expression_count, range_count) in ADVANCED_GRAPH_COMMANDS.items():
     coordinates = ",".join(("fx", "fy", "fz")[:expression_count])
     expressions = "expr" if expression_count == 1 else f"{{{coordinates}}}"
@@ -46,24 +48,23 @@ for name, (kind, expression_count, range_count) in ADVANCED_GRAPH_COMMANDS.items
 
 
 def _style_help(command: str) -> str:
-    kind = ADVANCED_GRAPH_COMMANDS[command][0]
+    kind = GRAPH_COMMANDS[command][0]
     defaults = PlotStyle()
-    choices = {"colormap": COLOR_MAPS, "line_color": LINE_COLORS, "line_style": LINE_STYLES}
     examples = []
     for name, (attribute, value_type) in _STYLE_OPTIONS.items():
         if name in _OPTIONS_BY_KIND[kind]:
             value = getattr(defaults, attribute)
             formatted = f'"{value}"' if value_type == "string" else str(value)
             example = f"{name}->{formatted}"
-            if attribute in choices:
-                example += f" ({', '.join(choices[attribute])})"
+            if attribute in _STYLE_CHOICES:
+                example += f" ({', '.join(_STYLE_CHOICES[attribute])})"
             elif value_type == "boolean":
                 example += " (True, False)"
             examples.append(example)
     return "범위 뒤에 쉼표로 선택 옵션 추가:\n" + "\n".join(examples)
 
 
-_ADVANCED_STYLE_HELP = {name: _style_help(name) for name in ADVANCED_GRAPH_COMMANDS}
+_ADVANCED_STYLE_HELP = {name: _style_help(name) for name in GRAPH_COMMANDS}
 _FUNCTION_HELP = {
     "sin": "사인", "cos": "코사인", "tan": "탄젠트",
     "sqrt": "제곱근", "exp": "자연지수", "log": "자연로그", "abs": "절댓값",
@@ -87,10 +88,73 @@ def _functions(brackets: bool) -> list[CompletionEntry]:
     return entries
 
 
+def _option_entries(before: str) -> list[CompletionEntry] | None:
+    command = command_name(before)
+    if command not in GRAPH_COMMANDS:
+        return None
+    kind, _, range_count = GRAPH_COMMANDS[command]
+    group = before[before.index("[") + 1:]
+    fields, closings = [], []
+    quoted = False
+    start = 0
+    pairs = {"[": "]", "{": "}", "(": ")"}
+    for index, character in enumerate(group):
+        if character == '"':
+            quoted = not quoted
+        elif not quoted:
+            if character in pairs:
+                closings.append(pairs[character])
+            elif character in pairs.values():
+                if not closings or closings.pop() != character:
+                    return None
+            elif character == "," and not closings:
+                fields.append(group[start:index].strip())
+                start = index + 1
+    required = 1 + range_count
+    if closings or len(fields) < required:
+        return None
+    if not all(fields[:required]):
+        return None
+    used = {field.split("->", 1)[0].strip() for field in fields[required:]}
+    defaults = PlotStyle()
+    tail = group[start:].strip()
+    if tail:
+        match = re.fullmatch(r'([A-Za-z]+)\s*->\s*("?)', tail)
+        if not match:
+            return None
+        name, quote = match.groups()
+        if name not in _OPTIONS_BY_KIND[kind] or name in used:
+            return []
+        attribute, value_type = _STYLE_OPTIONS[name]
+        if quote and value_type != "string":
+            return []
+        values = (_STYLE_CHOICES[attribute] if value_type == "string" else
+                  ("True", "False") if value_type == "boolean" else
+                  (str(getattr(defaults, attribute)),))
+        return [CompletionEntry(value, f'{name}->"{value}"' if value_type == "string" else f"{name}->{value}",
+                                "옵션 값", "value", value=f'"{value}"' if value_type == "string" else value)
+                for value in values]
+    if quoted:
+        return None
+    entries = []
+    for name, (attribute, value_type) in _STYLE_OPTIONS.items():
+        if name not in _OPTIONS_BY_KIND[kind] or name in used:
+            continue
+        value = getattr(defaults, attribute)
+        formatted = f'"{value}"' if value_type == "string" else str(value)
+        detail = next(line for line in _ADVANCED_STYLE_HELP[command].splitlines()
+                      if line.startswith(name + "->"))
+        entries.append(CompletionEntry(name, f"{name}->{formatted}", "그래프 옵션", "->", detail, formatted))
+    return entries
+
+
 def completion_entries(before: str, *, commands: bool = True) -> list[CompletionEntry]:
     """Return context-appropriate entries given source preceding the current word."""
     command = command_name(before) if commands else None
     if command is not None:
+        options = _option_entries(before)
+        if options is not None:
+            return options
         if command in _FUNCTION_COMMANDS and before.count("[") > before.count("]"):
             return _functions(True)
         return []
@@ -183,15 +247,15 @@ class CompletionController(QObject):
         left = QTextCursor(cursor)
         left.movePosition(QTextCursor.MoveOperation.StartOfBlock, QTextCursor.MoveMode.KeepAnchor)
         prefix = _PREFIX.search(left.selectedText())
-        if prefix is None:
-            return "", "", ""
+        prefix = prefix[0] if prefix else ""
         before = QTextCursor(cursor)
-        before.movePosition(QTextCursor.MoveOperation.Left, QTextCursor.MoveMode.MoveAnchor,
-                            len(prefix[0]))
+        if prefix:
+            before.movePosition(QTextCursor.MoveOperation.Left, QTextCursor.MoveMode.MoveAnchor,
+                                len(prefix))
         before.movePosition(QTextCursor.MoveOperation.Start, QTextCursor.MoveMode.KeepAnchor)
         right = QTextCursor(cursor)
         right.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
-        return prefix[0], before.selectedText().replace("\u2029", "\n"), right.selectedText()
+        return prefix, before.selectedText().replace("\u2029", "\n"), right.selectedText()
 
     def dismiss(self):
         self.timer.stop()
@@ -202,7 +266,7 @@ class CompletionController(QObject):
             self.dismiss()
             return
         prefix, before, right = self._word()
-        if not prefix:
+        if not prefix and (not self.commands or _option_entries(before) is None):
             self.dismiss()
             return
         suffix = _SUFFIX.match(right)[0]
@@ -216,6 +280,7 @@ class CompletionController(QObject):
             item = QStandardItem(f"{entry.signature}  ·  {entry.help}")
             item.setData(entry.name, _ENTRY_ROLE)
             item.setData(entry.opening, _ENTRY_ROLE + 1)
+            item.setData(entry.value, _ENTRY_ROLE + 2)
             tooltip = f"{entry.signature}\n{entry.help}"
             if entry.details:
                 tooltip += "\n" + entry.details
@@ -238,8 +303,9 @@ class CompletionController(QObject):
             self.dismiss()
             return
         name, opening = index.data(_ENTRY_ROLE), index.data(_ENTRY_ROLE + 1)
-        prefix, _, right = self._word()
-        if not prefix or not name.lower().startswith(prefix.lower()):
+        prefix, before, right = self._word()
+        if ((not prefix and (opening not in ("->", "value") or _option_entries(before) is None))
+                or not name.lower().startswith(prefix.lower())):
             self.dismiss()
             return
         suffix = _SUFFIX.match(right)[0]
@@ -248,8 +314,19 @@ class CompletionController(QObject):
         cursor.movePosition(QTextCursor.MoveOperation.Left, QTextCursor.MoveMode.MoveAnchor, len(prefix))
         cursor.movePosition(QTextCursor.MoveOperation.Right, QTextCursor.MoveMode.KeepAnchor,
                             len(prefix) + len(suffix))
-        if right[len(suffix):].lstrip().startswith(opening):
+        if opening == "value":
+            value = index.data(_ENTRY_ROLE + 2)
+            if value.startswith('"') and before.rstrip().endswith('"'):
+                value = value[1:]
+            if value.endswith('"') and right[len(suffix):].startswith('"'):
+                value = value[:-1]
+            cursor.insertText(value)
+        elif right[len(suffix):].lstrip().startswith(opening):
             cursor.insertText(name)
+        elif opening == "->":
+            value = index.data(_ENTRY_ROLE + 2)
+            cursor.insertText(name + opening + value)
+            cursor.movePosition(QTextCursor.MoveOperation.Left, QTextCursor.MoveMode.KeepAnchor, len(value))
         else:
             cursor.insertText(name + opening + ("]" if opening == "[" else ")"))
             cursor.movePosition(QTextCursor.MoveOperation.Left)
@@ -319,7 +396,7 @@ class CompletionController(QObject):
             return False
         if watched is self.editor and not self.composing and not self.editor.isReadOnly():
             if modifiers in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.ShiftModifier):
-                if re.fullmatch(r"[A-Za-z0-9_]", event.text()) or key == Qt.Key.Key_Backspace:
+                if re.fullmatch(r'[A-Za-z0-9_,>"]', event.text()) or key == Qt.Key.Key_Backspace:
                     self.timer.start(0)
                 elif key not in (Qt.Key.Key_Up, Qt.Key.Key_Down):
                     self.dismiss()
