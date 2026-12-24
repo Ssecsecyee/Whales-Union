@@ -92,6 +92,85 @@ class SessionTests(unittest.TestCase):
         self.assertTrue(output.conditions)
         self.assertIsNone(self.session.history[-1].expression)
 
+    def test_default_cells_evaluate_elementary_real_expressions(self):
+        for source, expected in (
+            ("Sin[Pi/2]", "1"), ("Cos[π]", "-1"), ("Sin[π/6]", "1/2"),
+            ("Log[1]+Exp[0]", "1"), ("Sqrt[2]^2", "2"),
+        ):
+            with self.subTest(source=source):
+                cell = Cell(text=source)
+                before = encode([cell])
+                output = self.session.evaluate(cell)
+                self.assertEqual(output.status, "OK", output.error)
+                self.assertEqual(output.expression, expected)
+                self.assertEqual(encode([cell]), before)
+        self.assertTrue(self.result("(x+1)^2", "1 + 2*x + x^2").steps)
+        self.result("Sin[Pi/2]", "1")
+        root = self.result("Sqrt[t]", "sqrt(t)")
+        self.assertEqual(root.conditions, ["t > 0"])
+        self.assertNotEqual(self.evaluate("1/t").status, "OK")
+        reciprocal = self.result("1/t", "t^(-1)", operation=Operation.NORMALIZE_CALCULUS.name)
+        self.assertEqual(reciprocal.conditions, ["t != 0"])
+        self.assertIsNone(self.session.history[-1].expression)
+        self.result("%", "1")
+        self.result("Sin[t]", "sin(t)", operation=Operation.NORMALIZE_CALCULUS.name)
+
+    def test_pi_tokens_and_implicit_products_preserve_exact_semantics(self):
+        self.result("D[Sin[π*x],x]", "pi*cos(x*pi)")
+        self.result("Integrate[Cos[x],{x,0,π/2}]", "1")
+        self.result("2π", "2*pi")
+        self.result("(1+2)π", "3*pi")
+        self.result("Sin[2π]", "0")
+        self.result("2x+(x+1)x", "3*x + x^2")
+        self.result("1/2x", "(1/2)*x")
+        self.result("a=π/2", "(1/2)*pi")
+        self.result("Sin[a]", "1")
+        self.result("piano=5", "5")
+        self.result("2piano+Sin[π/2]", "11")
+        for source in ("πx", "piano π", "2 3", "2.5x", "π=3", "a ab"):
+            with self.subTest(source=source):
+                self.assertNotEqual(self.evaluate(source).status, "OK")
+
+    def test_multivariate_definitions_calls_and_history(self):
+        self.result("a=5", "5")
+        self.result("f[x_,y_]:=2x+3y+a", "5 + 2*x + 3*y")
+        self.result("f[2,3]", "18")
+        self.result("f[Out[1],%]", "69")
+        self.result("f[Cos[π],Sin[π/2]]", "6")
+        self.result("g[x_,y_]:=π*x+y", "y + x*pi")
+        self.result("g[2,3]", "3 + 2*pi")
+        self.result("a=7", "7")
+        self.result("f[2,3]", "20")
+        self.assertNotEqual(self.evaluate("f[x_,y_]:=Sin[x]+y").status, "OK")
+        self.result("f[2,3]", "20")
+
+    def test_elementary_errors_do_not_become_algebraic_symbols(self):
+        self.result("a=7", "7")
+        for source in ("Sin", "Out", "Sin[]", "Sin[1,2]", "Unknown[1]",
+                       "Sqrt[-1]", "Log[-1]", "Tan[π/2]", "1/(t-t)",
+                       "Sin[x]+y", "x^x", "0^0", "Expand[Sin[x]]"):
+            with self.subTest(source=source):
+                output = self.evaluate(source)
+                self.assertNotEqual(output.status, "OK")
+                self.assertEqual(self.session.history[-1], HistoryEntry("error"))
+        self.result("%", "7")
+        self.assertNotEqual(self.evaluate("Sin[π/2]", operation=Operation.EXPAND.name).status, "OK")
+
+    def test_graphs_normalize_products_and_pi_without_losing_scope(self):
+        self.result("x=3", "3")
+        self.result("a=2", "2")
+        self.result("f[u_,v_]:=2u+3v+a", "2 + 2*u + 3*v")
+        line = self.evaluate("Plot[2x+Sin[π*x],{x,-2π,2x}]")
+        np.testing.assert_allclose(line.x[[0, -1]], [-2*np.pi, 6])
+        np.testing.assert_allclose(line.y, 2*line.x + np.sin(np.pi*line.x))
+        surface = self.evaluate("Plot3D[f[x,y]+2x+.5x,{x,-π,π},{y,0,Out[2]}]")
+        np.testing.assert_allclose(surface.z, 4.5*surface.x + 3*surface.y + 2)
+        curve = self.evaluate("ParametricPlot[{2t,Sin[π*t]},{t,0,2π}]")
+        np.testing.assert_allclose(curve.x, 2*np.linspace(0, 2*np.pi, 1201))
+        np.testing.assert_allclose(curve.y, np.sin(np.pi*curve.x/2))
+        self.result("x", "3")
+        self.assertEqual(self.session.history[-2], HistoryEntry("plot"))
+
     def test_plot_commands_and_axes_shadow_globals(self):
         self.result("x=100", "100")
         self.result("a=3", "3")

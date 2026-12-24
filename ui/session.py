@@ -10,8 +10,9 @@ Only explicit scalar results without domain conditions or roots can be
 referenced. Their expressions are snapshots, as are variable values.
 Out[n] indexes all non-text evaluation attempts (including failures, plots
 and function definitions); % refers to the latest referenceable result.
-The default stepwise-expansion operation can use the exact calculus
-normalizer on session references that require elementary functions.
+The default operation preserves polynomial stepwise expansion and uses the
+exact real normalizer for supported elementary functions and real expressions.
+The pi symbol and permitted implicit products are normalized token by token.
 Graph commands return transient PlotData with scalar references disabled.
 Advanced graph coordinate expressions and ranges are resolved in this session;
 style options retain their literal values and the source cell is untouched.
@@ -45,6 +46,8 @@ _PLOT_TOKEN = re.compile(
     r"|[A-Za-z][A-Za-z0-9_]*|[^\s]"
 )
 _RESERVED = set(COMMAND_ARITIES) | set(ADVANCED_GRAPH_COMMANDS) | {"Out", "pi", "Pi", "E", "e"}
+_REAL_FUNCTIONS = set(FUNCTION_ALIASES.values())
+_REAL_CONSTANTS = {"pi", "E"}
 _MAX_EXPRESSION = 8192
 _MAX_DEPTH = 32
 
@@ -72,6 +75,14 @@ def _name(value: str) -> str:
 
 def _is_name(token: str) -> bool:
     return _IDENTIFIER.fullmatch(token) is not None
+
+
+def _is_symbol(token: str) -> bool:
+    return _is_name(token) or token == "π"
+
+
+def _is_number(token: str) -> bool:
+    return token[:1].isdigit() or (token.startswith(".") and token[1:2].isdigit())
 
 
 def _group_end(tokens: list[str], start: int) -> int:
@@ -144,17 +155,14 @@ class NotebookSession:
             function = token in self._functions and token not in scope
             builtin = token.lower() in FUNCTION_ALIASES
             call = opening and (function or builtin or token == "Out")
-            atom = _is_name(token) or token[0].isdigit() or token.startswith(".") or token == "%"
-            previous_atom = (
-                _is_name(previous) or previous[:1].isdigit()
-                or previous.startswith(".") or previous == "%"
-            )
+            atom = _is_symbol(token) or _is_number(token) or token == "%"
+            previous_atom = _is_symbol(previous) or _is_number(previous) or previous == "%"
             if (previous_atom or previous in (")", "]")) and (atom or token == "("):
                 implicit = (
-                    (previous[:1].isdigit() or previous in (")", "]"))
-                    and (_is_name(token) or token in ("(", "%"))
+                    (_is_number(previous) or previous in (")", "]"))
+                    and (_is_symbol(token) or token in ("(", "%"))
                 ) or (_is_name(previous) and len(previous) == 1 and token == "(")
-                if numeric or not implicit:
+                if not implicit:
                     raise ValueError("곱셈에는 *를 사용하세요.")
                 pieces.append("*")
 
@@ -193,12 +201,14 @@ class NotebookSession:
                 end_token = ")"
             elif token == "%":
                 piece = f"({self._previous()})"
+            elif builtin or token == "Out":
+                raise ValueError(f"{token}의 인수를 입력하세요.")
             elif token in scope:
                 value = scope[token]
                 piece = token if value == token else f"({value})"
             elif token in self._variables:
                 piece = f"({self._variables[token]})"
-            elif token == "Pi":
+            elif token in ("Pi", "π"):
                 piece = "pi"
             elif token in ("[", "]", "{", "}", ",", ":", ".", ";", "\0"):
                 raise ValueError("지원하지 않는 수식 문법입니다.")
@@ -296,16 +306,29 @@ class NotebookSession:
             request.upper = self._expand(cell.upper)
         return request
 
-    def _validate_definition(self, source: str) -> Output:
-        # Polynomial validation supports multiple symbols. The calculus
-        # normalizer additionally supports exact elementary real expressions.
+    def _evaluate_scalar(self, source: str, operation: Operation, *, referenced=False) -> Output:
+        """Use the real normalizer before algebra can mistake functions for symbols."""
         names = set(_IDENTIFIER.findall(source))
-        elementary = set(FUNCTION_ALIASES) | {"pi", "E"}
-        free = names - elementary
-        if len(free) > 1 or not names.intersection(elementary):
-            output = Cell(text=source, operation=Operation.EXPAND.name).evaluate(self._engine)
-            if output.status == "OK" or len(free) > 1:
+        free = names - _REAL_FUNCTIONS - _REAL_CONSTANTS
+        elementary = bool(names & _REAL_FUNCTIONS)
+        real_operation = (operation == Operation.NORMALIZE_CALCULUS or elementary
+                          or (len(free) <= 1 and bool(names & _REAL_CONSTANTS)))
+        if not real_operation:
+            output = Cell(text=source, operation=operation.name).evaluate(self._engine)
+            if output.status == "OK":
                 return output
+            # Preserve the algebra-only default for unreferenced plain inputs.
+            # Definitions and session references keep their existing fallback.
+            if operation == Operation.EXPAND_STEPS:
+                if not referenced:
+                    return output
+                output = Cell(text=source, operation=Operation.EXPAND.name).evaluate(self._engine)
+                if output.status == "OK":
+                    return output
+            if len(free) > 1:
+                return output
+        if len(free) > 1:
+            return Output("ENGINE_ERROR", error="실수 함수 수식은 기호 변수 한 개까지 지원합니다.")
         variable = next(iter(free), "x")
         return Output.from_result(self._engine.execute(
             Operation.NORMALIZE_CALCULUS, source, variable=variable,
@@ -322,7 +345,7 @@ class NotebookSession:
             expanded = self._expand(body)
             if name in _IDENTIFIER.findall(expanded):
                 raise ValueError(f"순환 변수 정의입니다 ({name}).")
-            output = self._validate_definition(expanded)
+            output = self._evaluate_scalar(expanded, Operation.EXPAND)
             if output.status == "OK":
                 self._variables[name] = expanded if output.conditions else output.expression
             return output, "math"
@@ -346,7 +369,7 @@ class NotebookSession:
         validated = False
         try:
             expanded = self._expand(body, self._bound_scope(parameters), (name,))
-            output = self._validate_definition(expanded)
+            output = self._evaluate_scalar(expanded, Operation.EXPAND)
             validated = output.status == "OK"
         finally:
             if not validated:
@@ -394,11 +417,13 @@ class NotebookSession:
                     output = sample_plot(request)
                     kind = "plot"
                 else:
-                    output = request.evaluate(self._engine)
                     scalar_allowed = request.operation != Operation.SOLVE.name
-                    if (output.status != "OK" and request.operation == Operation.EXPAND_STEPS.name
-                            and self._has_reference(cell.text)):
-                        output = self._validate_definition(request.text)
+                    operation = Operation[request.operation]
+                    if operation in (Operation.EXPAND_STEPS, Operation.NORMALIZE_CALCULUS):
+                        output = self._evaluate_scalar(request.text, operation,
+                                                       referenced=self._has_reference(cell.text))
+                    else:
+                        output = request.evaluate(self._engine)
         except ValueError as exc:
             output = Output("INVALID_REQUEST", error=str(exc))
         except Exception as exc:
