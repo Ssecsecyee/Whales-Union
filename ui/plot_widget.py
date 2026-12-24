@@ -5,7 +5,7 @@ import matplotlib
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
 from matplotlib.figure import Figure
 import numpy as np
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction, QPalette
 from PySide6.QtWidgets import QFrame, QGridLayout, QMenu, QSizePolicy, QVBoxLayout, QWidget
 
@@ -17,6 +17,12 @@ class SurfaceToolbar(NavigationToolbar2QT):
 
 
 class PlotCanvas(FigureCanvasQTAgg):
+    focused = Signal()
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self.focused.emit()
+
     def mousePressEvent(self, event):
         self.setFocus(Qt.FocusReason.MouseFocusReason)
         if event.button() == Qt.MouseButton.RightButton:
@@ -143,6 +149,11 @@ class PlotWidget(QWidget):
             hint = "왼쪽 드래그로 회전 · 오른쪽 드래그로 확대 · " + hint
         self.canvas.setToolTip(hint)
         self.canvas.setAccessibleDescription(hint)
+        menu_action = QAction(self.canvas)
+        menu_action.setShortcut("Shift+F10")
+        menu_action.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
+        menu_action.triggered.connect(lambda: self.show_plot_menu(self.canvas.mapToGlobal(self.canvas.rect().center())))
+        self.canvas.addAction(menu_action)
         layout.addWidget(self.canvas)
         layout.addWidget(PlotResizeHandle(self.canvas))
         self.apply_palette()
@@ -202,11 +213,21 @@ class PlotGroupWidget(QWidget):
     def __init__(self, data: PlotGroup):
         super().__init__()
         self.plots = tuple(PlotWidget(plot) for plot in data.plots)
+        self.active_plot = self.plots[0]
+        for widget in self.plots:
+            widget.canvas.focused.connect(lambda plot=widget: self.select_plot(plot))
         self.grid = QGridLayout(self)
         self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setSpacing(6)
         self.columns = 0
         self.arrange()
+
+    def select_plot(self, plot):
+        self.active_plot = plot
+
+    @property
+    def toolbar(self):
+        return self.active_plot.toolbar
 
     def arrange(self):
         columns = min(len(self.plots), max(1, self.width() // 300))

@@ -961,7 +961,7 @@ class NotebookWindow(QMainWindow):
 
     def plot_operation(self, method: str):
         if self.active is not None and self.active.plot_widget is not None:
-            getattr(self.active.plot_widget.canvas.toolbar, method)()
+            getattr(self.active.plot_widget.toolbar, method)()
 
     def toggle_operation_settings(self):
         if self.active is not None and self.active.cell.kind == "math" and command_name(self.active.cell.text) is None:

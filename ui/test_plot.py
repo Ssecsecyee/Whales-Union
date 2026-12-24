@@ -201,6 +201,8 @@ class GraphNotebookTests(unittest.TestCase):
             captions["그래프 크기"].menu().actions()[-1].trigger()
             self.assertEqual(line_widget.canvas.height(), 520)
             menus[0].close()
+            surface_widget.canvas.setFocus()
+            self.assertIs(group.toolbar, surface_widget.toolbar)
             group.resize(480, 880)
             app.processEvents()
             self.assertEqual(group.columns, 1)
