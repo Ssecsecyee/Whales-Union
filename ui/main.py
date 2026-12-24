@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QIODevice, QRect, QSaveFile, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QAction, QCloseEvent, QFont, QIcon, QKeySequence, QPalette, QColor, QShortcut
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
+    QApplication, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
     QToolBar, QToolButton, QVBoxLayout, QWidget,
 )
@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bindings" / "pytho
 from whales_union import Engine, Operation
 from notebook import Cell, CellGroup, Output, OPERATIONS, PLOT_KINDS, VARIABLE_OPERATIONS, encode, load_document
 from commands import command_name, parse_command, plot_axis_names
-from editor import DirectEditor, ExpressionEditor, NotebookTextEdit, TEMPLATES
+from editor import DirectEditor, ExpressionEditor, NotebookTextEdit, STRUCTURE_TEMPLATES, TEMPLATES
 from structured_input import DIRECT_INPUTS, direct_fields
 from formula import FormulaLabel, FormulaRenderer, math_html, to_mathtext
 from session import NotebookSession
@@ -250,6 +250,7 @@ class CellWidget(QFrame):
         self.editor.setAccessibleName(CELL_NAMES[cell.kind] + " 입력")
         self.layout.addWidget(self.editor)
         self.direct_editor: DirectEditor | None = None
+        self.last_direct_field: QLineEdit | None = None
 
         self.output_box = QWidget()
         self.output_layout = QVBoxLayout(self.output_box)
@@ -282,7 +283,7 @@ class CellWidget(QFrame):
         return self.direct_editor or self.editor
 
     def focus_input(self):
-        widget = self.direct_editor.fields[0] if self.direct_editor is not None else self.editor
+        widget = self.direct_editor.field_at(()) if self.direct_editor is not None else self.editor
         widget.setFocus()
 
     def show_direct_input(self, mode: str, parts: tuple[str, ...]):
@@ -292,6 +293,7 @@ class CellWidget(QFrame):
         editor.return_to_text.connect(self.show_text_input)
         editor.execute_requested.connect(self.execute_requested)
         editor.execute_all_requested.connect(self.execute_all_requested)
+        editor.history_requested.connect(self.edit_direct_history)
         self.layout.insertWidget(self.layout.indexOf(self.editor) + 1, editor)
         self.editor.hide()
 
@@ -302,7 +304,7 @@ class CellWidget(QFrame):
         self.show_direct_input(mode, parts)
         self.cell.direct_mode = mode
         self.focus_input()
-        self.direct_editor.fields[0].selectAll()
+        self.direct_editor.field_at(()).selectAll()
         self.direct_mode_changed.emit()
         return True
 
@@ -317,14 +319,39 @@ class CellWidget(QFrame):
         self.editor.setTextCursor(cursor)
 
     def show_text_input(self):
-        editor, self.direct_editor = self.direct_editor, None
         self.cell.direct_mode = ""
-        self.layout.removeWidget(editor)
-        editor.hide()
-        editor.deleteLater()
+        self.remove_direct_input()
         self.editor.show()
         self.focus_input()
         self.direct_mode_changed.emit()
+
+    def remove_direct_input(self):
+        editor, self.direct_editor = self.direct_editor, None
+        self.layout.removeWidget(editor)
+        editor.hide()
+        editor.deleteLater()
+
+    def edit_direct_history(self, redo: bool):
+        if self.direct_editor is None or self.editor.isReadOnly():
+            return
+        document = self.editor.document()
+        if not (document.isRedoAvailable() if redo else document.isUndoAvailable()):
+            return
+        path = self.direct_editor.focus_path(QApplication.focusWidget())
+        mode = self.cell.direct_mode
+        if redo:
+            self.editor.redo()
+        else:
+            self.editor.undo()
+        parts = direct_fields(mode, self.editor.toPlainText())
+        if parts is None:
+            self.show_text_input()
+            return
+        self.remove_direct_input()
+        self.show_direct_input(mode, parts)
+        target = self.direct_editor.field_at(path)
+        target.setFocus()
+        target.setCursorPosition(len(target.text()))
 
     def set_number(self, number: int):
         # Document position is useful for accessible selection, independently of execution order.
@@ -535,6 +562,7 @@ class NotebookWindow(QMainWindow):
         self.range_anchor: CellWidget | None = None
         self.insertion_point: InsertionPoint | None = None
         self.whole_selection = False
+        self.math_palette: QDialog | None = None
         self.gaps: dict[CellWidget, InsertionPoint] = {}
         self.path: Path | None = None
         self.dirty = False
@@ -674,6 +702,9 @@ class NotebookWindow(QMainWindow):
         self.settings_action = self.action("연산 설정", self.toggle_operation_settings)
         evaluation_menu.addAction(self.settings_action)
         palette_menu = self.menuBar().addMenu("팔레트")
+        self.palette_action = self.action("수식·기호 팔레트…", self.open_math_palette)
+        palette_menu.addAction(self.palette_action)
+        palette_menu.addSeparator()
         self.direct_actions = {}
         for mode, (caption, _, _) in DIRECT_INPUTS.items():
             action = self.action(f"{caption} 직접 편집", lambda checked=False, value=mode: self.enter_direct_input(value))
@@ -689,6 +720,19 @@ class NotebookWindow(QMainWindow):
             insert_menu.addAction(action)
             palette_menu.addAction(action)
             self.template_actions[action] = math_only
+        self.structure_actions = {}
+        for mode, shortcut in (("fraction", "Ctrl+/"), ("root", "Ctrl+2"), ("power", "Ctrl+6")):
+            caption = DIRECT_INPUTS[mode][0]
+            action = self.action(f"{caption} 구조 삽입", lambda checked=False, value=mode: self.insert_structure(value), shortcut)
+            self.structure_actions[mode] = action
+        insert_menu.addSeparator()
+        insert_menu.addActions(list(self.structure_actions.values()))
+        symbols = insert_menu.addMenu("기호")
+        self.symbol_actions = []
+        for caption, source in (("π", "pi"), ("ℯ", "E"), ("×", "*"), ("÷", "/")):
+            action = self.action(caption, lambda checked=False, value=source: self.insert_symbol(value))
+            self.symbol_actions.append(action)
+            symbols.addAction(action)
         self.preview_action = self.action("수식 입력 미리보기", lambda checked: self.schedule_preview())
         self.preview_action.setCheckable(True)
         self.preview_action.setChecked(False)
@@ -802,6 +846,8 @@ class NotebookWindow(QMainWindow):
         while widget is not None:
             if isinstance(widget, CellWidget):
                 if widget in self.cells:
+                    if widget.direct_editor is not None and focused in widget.direct_editor.visible_fields():
+                        widget.last_direct_field = focused
                     if focused in (widget.cell_rail, widget.select_button):
                         if widget is not self.active or not self.whole_selection:
                             self.select_range(widget, False, whole=True)
@@ -897,6 +943,9 @@ class NotebookWindow(QMainWindow):
                 QApplication.clipboard().setText("\n\n".join(widget.cell.text for widget in self.selected_cells()))
             return
         focused = QApplication.focusWidget()
+        if self.active.direct_editor is not None and method in ("undo", "redo"):
+            self.active.edit_direct_history(method == "redo")
+            return
         if isinstance(focused, FormulaLabel) and method == "copy":
             QApplication.clipboard().setText(focused.source)
             return
@@ -947,6 +996,49 @@ class NotebookWindow(QMainWindow):
         if isinstance(editor, ExpressionEditor):
             editor.setFocus()
             editor.insert_template(template)
+
+    def active_math_field(self):
+        if self.active is None:
+            return None
+        direct = self.active.direct_editor
+        if direct is None:
+            return self.active.editor
+        field = self.active.last_direct_field
+        return field if field in direct.visible_fields() else direct.field_at(())
+
+    def insert_structure(self, mode):
+        if self.worker is not None or self.active is None or self.active.cell.kind != "math":
+            return
+        if self.active.direct_editor is None:
+            self.insert_template(TEMPLATES[STRUCTURE_TEMPLATES[mode]][0])
+        elif not self.active.direct_editor.insert_structure(mode, self.active_math_field()):
+            self.statusBar().showMessage("인수 전체를 선택하거나 텍스트 편집에서 부분식을 선택하세요.", 4500)
+
+    def insert_symbol(self, source):
+        if self.worker is not None or self.active is None or self.active.cell.kind == "text":
+            return
+        field = self.active_math_field()
+        field.setFocus()
+        if isinstance(field, QLineEdit):
+            field.insert(source)
+        else:
+            field.insertPlainText(source)
+
+    def open_math_palette(self):
+        if self.math_palette is None:
+            dialog = QDialog(self, Qt.WindowType.Tool)
+            dialog.setWindowTitle("수식·기호 팔레트")
+            layout = QVBoxLayout(dialog)
+            for actions in (list(self.structure_actions.values()), list(self.template_actions)[3:], self.symbol_actions):
+                row = QHBoxLayout()
+                for action in actions:
+                    button = QToolButton()
+                    button.setDefaultAction(action)
+                    row.addWidget(button)
+                layout.addLayout(row)
+            self.math_palette = dialog
+        self.math_palette.show()
+        self.math_palette.raise_()
 
     def clear_preview(self):
         self.preview_timer.stop()
@@ -1207,6 +1299,10 @@ class NotebookWindow(QMainWindow):
         for action, math_only in self.template_actions.items():
             action.setEnabled(idle and not direct and self.active is not None and self.active.cell.kind != "text"
                               and (not math_only or self.active.cell.kind == "math"))
+        for action in self.structure_actions.values():
+            action.setEnabled(idle and self.active is not None and self.active.cell.kind == "math")
+        for action in self.symbol_actions:
+            action.setEnabled(idle and self.active is not None and self.active.cell.kind != "text")
         self.previous_cell_action.setEnabled(bool(self.cells))
         self.next_cell_action.setEnabled(bool(self.cells))
         self.extend_previous_action.setEnabled(bool(self.cells))
