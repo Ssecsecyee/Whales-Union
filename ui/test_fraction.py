@@ -141,7 +141,7 @@ class FractionTests(unittest.TestCase):
             QTest.keyClick(base, Qt.Key.Key_Tab)
             QTest.keyClicks(exponent, "3")
             self.assertEqual(power.cell.text, "(-x)^(3)")
-            modifiers = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
+            modifiers = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier
             QTest.keyClick(exponent, Qt.Key.Key_Return, modifiers)
             wait()
             self.assertEqual(power.cell.output.expression.replace(" ", ""), "-x^3")
@@ -230,7 +230,7 @@ class FractionTests(unittest.TestCase):
             QTest.keyClick(fraction.fields[1], Qt.Key.Key_Backtab)
             self.assertEqual(fraction.fields[0].selectedText(), "1+2")
             self.assertEqual(cell.cell.text, "(1+2)/(5-1)")
-            modifiers = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
+            modifiers = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier
             QTest.keyClick(fraction.fields[0], Qt.Key.Key_Return, modifiers)
             wait()
             self.assertEqual(len(window.cells), 2)

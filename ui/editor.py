@@ -71,6 +71,22 @@ class ExpressionEditor(NotebookTextEdit):
         self.tracking_ime = False
         self.document().contentsChange.connect(self.track_slots)
         self.completion = attach(self, commands=commands, tab_reserved=self.active_template_slot)
+        # A numeric keypad Enter is evaluation, even when the completion popup is open.
+        self.installEventFilter(self)
+        self.completion.popup.installEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        if event.type() in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress):
+            modifiers = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+            if (event.key() == Qt.Key.Key_Enter and modifiers == Qt.KeyboardModifier.NoModifier
+                    and not self.completion.composing and not self.isReadOnly()):
+                event.accept()
+                if event.type() == QEvent.Type.KeyPress:
+                    self.completion.dismiss()
+                    self.slots.clear()
+                    self.execute_requested.emit()
+                return True
+        return super().eventFilter(watched, event)
 
     def insert_template(self, template: str):
         if self.isReadOnly():
@@ -175,14 +191,18 @@ class ExpressionEditor(NotebookTextEdit):
     def keyPressEvent(self, event):
         modifiers = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            if modifiers == Qt.KeyboardModifier.ShiftModifier:
+            if (modifiers == Qt.KeyboardModifier.ShiftModifier or
+                    (event.key() == Qt.Key.Key_Enter and modifiers == Qt.KeyboardModifier.NoModifier)):
                 self.slots.clear()
                 self.execute_requested.emit()
                 event.accept()
                 return
-            if modifiers == (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier):
+            if modifiers == (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier):
                 self.slots.clear()
                 self.execute_all_requested.emit()
+                event.accept()
+                return
+            if modifiers == (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier):
                 event.accept()
                 return
         if event.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab) and modifiers in (
@@ -332,11 +352,14 @@ class DirectEditor(QWidget):
             return super().eventFilter(field, event)
         modifiers = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            if modifiers == Qt.KeyboardModifier.ShiftModifier:
+            if (modifiers == Qt.KeyboardModifier.ShiftModifier or
+                    (event.key() == Qt.Key.Key_Enter and modifiers == Qt.KeyboardModifier.NoModifier)):
                 self.execute_requested.emit()
                 return True
-            if modifiers == (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier):
+            if modifiers == (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier):
                 self.execute_all_requested.emit()
+                return True
+            if modifiers == (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier):
                 return True
         if event.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
             backward = event.key() == Qt.Key.Key_Backtab or modifiers == Qt.KeyboardModifier.ShiftModifier
