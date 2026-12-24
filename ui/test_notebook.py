@@ -208,6 +208,8 @@ class NotebookTests(unittest.TestCase):
 
     def test_input_preview_debounced_selected_and_safe(self):
         window = self.window
+        self.assertFalse(window.preview_action.isChecked())
+        window.preview_action.trigger()
         cell = window.cells[0]
         cell.editor.setPlainText("sqrt(x)")
         cell.editor.setPlainText("(x+1)/(x-1)")
@@ -390,6 +392,7 @@ class NotebookTests(unittest.TestCase):
         window = self.window
         window.reset_document([Cell(text="x"), Cell(text="y")])
         first, last = window.cells
+        self.app.processEvents()
         first.editor.setFocus()
         QTest.keyClick(first.editor, Qt.Key.Key_M, Qt.KeyboardModifier.ControlModifier)
         window.text_action.trigger()
@@ -403,7 +406,8 @@ class NotebookTests(unittest.TestCase):
         self.assertIs(window.cells[-1], last)
         self.assertEqual(last.select_button.text(), "In[]")
         self.assertIn("6", last.select_button.accessibleName())
-        self.assertEqual([window.cell_layout.itemAt(i).widget() for i in range(6)], window.cells)
+        layout_widgets = [window.cell_layout.itemAt(i).widget() for i in range(window.cell_layout.count())]
+        self.assertEqual([widget for widget in layout_widgets if widget in window.cells], window.cells)
         first.editor.setPlainText("x\nx+1")
         first.editor.setFocus()
         QTest.keyClick(first.editor, Qt.Key.Key_PageDown, Qt.KeyboardModifier.ControlModifier)
@@ -453,6 +457,64 @@ class NotebookTests(unittest.TestCase):
         last.editor.setPlainText("6")
         self.assertEqual(last.select_button.text(), "In[]")
         self.assertIsNone(last.output_caption)
+
+    def test_insertion_points_selection_and_keypad_execution(self):
+        window = self.window
+        window.reset_document([Cell(text="x"), Cell(text="y")])
+        first, last = window.cells
+        self.app.processEvents()
+        gap = window.gaps[last]
+        QTest.mouseClick(gap, Qt.MouseButton.LeftButton)
+        self.assertIs(window.insertion_point, gap)
+        self.assertIsNone(window.active)
+        self.assertFalse(window.dirty)
+        QTest.keyClick(gap, Qt.Key.Key_2)
+        middle = window.active
+        self.assertEqual(middle.editor.toPlainText(), "2")
+        self.assertEqual(window.cells, [first, middle, last])
+        QTest.keyClick(middle.editor, Qt.Key.Key_Return)
+        self.assertEqual(middle.editor.toPlainText(), "2\n")
+        QTest.keyClick(middle.editor, Qt.Key.Key_Return,
+                       Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+        self.assertIsNone(window.worker)
+        self.assertEqual(middle.editor.toPlainText(), "2\n")
+        QTest.keyClick(middle.editor, Qt.Key.Key_Enter, Qt.KeyboardModifier.KeypadModifier)
+        self.wait_for_engine()
+        self.assertEqual(middle.cell.output.expression, "2")
+        self.assertIsNone(first.cell.output)
+        window.toggle_output_action.trigger()
+        self.assertTrue(middle.output_box.isHidden())
+        self.assertEqual(middle.cell.output.expression, "2")
+        window.toggle_output_action.trigger()
+        self.assertFalse(middle.output_box.isHidden())
+
+        window.focus_insertion(-1)
+        self.assertIs(window.insertion_point, window.gaps[middle])
+        window.focus_insertion(-1)
+        self.assertIs(window.insertion_point, window.gaps[first])
+        event = QInputMethodEvent()
+        event.setCommitString("한글")
+        QApplication.sendEvent(window.gaps[first], event)
+        self.assertEqual(window.cells[0].cell.text, "한글")
+        self.assertIs(window.cells[1], first)
+        QTest.mouseClick(window.end_gap, Qt.MouseButton.LeftButton)
+        QApplication.clipboard().setText("3")
+        QTest.keyClick(window.end_gap, Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(window.cells[-1].cell.text, "3")
+
+        first.cell_rail.click()
+        self.assertTrue(window.whole_selection)
+        QTest.keyClick(first.cell_rail, Qt.Key.Key_PageDown,
+                       Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+        self.assertEqual(window.selected_cells(), [first, middle])
+        window.run_selected()
+        self.wait_for_engine()
+        self.assertEqual(first.cell.output.expression, "x")
+        self.assertEqual(middle.cell.output.expression, "2")
+        self.assertIsNone(last.cell.output)
+        first.editor.setFocus()
+        self.assertFalse(window.whole_selection)
+        self.assertEqual(window.selected_cells(), [first])
 
     def test_empty_graph_insert_keyboard_execution_and_reopen(self):
         window = self.window
@@ -521,7 +583,7 @@ class NotebookTests(unittest.TestCase):
         window.add_cell(Cell(text="x+?", operation="EXPAND"))
         window.cells[0].editor.setFocus()
         QTest.keyClick(window.cells[0].editor, Qt.Key.Key_Return,
-                       Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+                       Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)
         self.assertFalse(window.save_action.isEnabled())
         self.wait_for_engine()
         self.assertEqual(window.cells[0].cell.output.roots, ["2", "3"])
@@ -627,7 +689,7 @@ window.close()
         window = self.window
         cell = window.cells[0]
         self.assertTrue(cell.controls.isHidden())
-        cell.details_button.click()
+        window.settings_action.trigger()
         self.assertFalse(cell.controls.isHidden())
         cell.editor.setPlainText("Plot[Sin[x],{x,-Pi,Pi}]")
         self.assertTrue(cell.controls.isHidden())
@@ -870,7 +932,9 @@ window.close()
         window.select_cell(first)
         window.run_selected()
         self.wait_for_engine()
-        self.assertTrue(first.steps_button.isChecked())
+        self.assertFalse(first.steps_button.isChecked())
+        self.assertTrue(steps_box.isHidden())
+        first.steps_button.click()
         self.assertFalse(steps_box.isHidden())
         first.editor.setPlainText("x+3")
         self.assertIsNone(first.cell.output)

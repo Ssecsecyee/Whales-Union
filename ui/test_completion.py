@@ -234,7 +234,7 @@ class CompletionQtTests(unittest.TestCase):
         self.assertFalse(self.controller.popup.isVisible())
         self.controller.refresh()
         QTest.keyClick(self.editor, Qt.Key.Key_Return,
-                       Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+                       Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)
         self.assertEqual(events, ["single", "all"])
         self.assertEqual(self.editor.toPlainText(), "D")
 
@@ -336,7 +336,7 @@ class CompletionQtTests(unittest.TestCase):
             controller.refresh()
             self.assertTrue(controller.popup.isVisible())
             QTest.keyClick(first.editor, Qt.Key.Key_Return,
-                           Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+                           Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)
             wait_for_worker()
             self.assertEqual(first.cell.output.expression, "D")
             self.assertIsNotNone(window.cells[-1].cell.output)

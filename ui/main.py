@@ -11,11 +11,11 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QIODevice, QSaveFile, QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QIODevice, QRect, QSaveFile, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QAction, QCloseEvent, QFont, QIcon, QKeySequence, QPalette, QColor, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-    QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
+    QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
     QToolBar, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -94,6 +94,60 @@ class EngineThread(QThread):
             self.evaluated.emit(index, number, output)
 
 
+class InsertionPoint(QFrame):
+    """A focusable boundary that creates a cell when input actually starts."""
+
+    def __init__(self, window: NotebookWindow, before: CellWidget | None = None):
+        super().__init__()
+        self.notebook_window = window
+        self.before = before
+        self.setObjectName("insertionPoint")
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_InputMethodEnabled)
+        self.setFixedHeight(9)
+        self.setAccessibleName("셀 삽입 위치")
+        self.setCursor(Qt.CursorShape.IBeamCursor)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.setFocus(Qt.FocusReason.MouseFocusReason)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        modifiers = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+        text_input = event.text().isprintable() and not modifiers & (
+            Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier)
+        if text_input or event.matches(QKeySequence.StandardKey.Paste):
+            editor = self.notebook_window.start_insertion(self)
+            if editor is not None:
+                QApplication.sendEvent(editor, event)
+                event.accept()
+                return
+        super().keyPressEvent(event)
+
+    def inputMethodQuery(self, query):
+        if query == Qt.InputMethodQuery.ImEnabled:
+            return True
+        if query == Qt.InputMethodQuery.ImCursorRectangle:
+            return QRect(16, 0, 1, self.height())
+        if query in (Qt.InputMethodQuery.ImCursorPosition, Qt.InputMethodQuery.ImAnchorPosition):
+            return 0
+        if query == Qt.InputMethodQuery.ImSurroundingText:
+            return ""
+        return super().inputMethodQuery(query)
+
+    def inputMethodEvent(self, event):
+        if event.commitString() or event.preeditString():
+            editor = self.notebook_window.start_insertion(self)
+            if editor is not None:
+                QApplication.sendEvent(editor, event)
+                event.accept()
+                return
+        super().inputMethodEvent(event)
+
+
 class CellWidget(QFrame):
     selected = Signal(object)
     range_requested = Signal(object, bool)
@@ -121,7 +175,7 @@ class CellWidget(QFrame):
         self.cell_rail.setProperty("selected", False)
         self.cell_rail.setFixedWidth(16)
         self.cell_rail.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
-        self.cell_rail.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.cell_rail.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.cell_rail.clicked.connect(lambda: self.range_requested.emit(
             self, bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier)
         ))
@@ -131,13 +185,14 @@ class CellWidget(QFrame):
         self.layout.setSpacing(2)
         frame_layout.addLayout(self.layout, 1)
 
-        header = QHBoxLayout()
+        self.header = QWidget()
+        header = QHBoxLayout(self.header)
+        header.setContentsMargins(0, 0, 0, 0)
         header.setSpacing(5)
         self.select_button = QPushButton()
         self.select_button.setObjectName("cellNumber")
         self.select_button.clicked.connect(lambda: self.range_requested.emit(self, False))
         header.addWidget(self.select_button)
-        self.set_number(number)
         header.addStretch()
         self.details_button = QPushButton("연산 설정")
         self.details_button.setObjectName("copy")
@@ -148,7 +203,8 @@ class CellWidget(QFrame):
         self.state = label("", "muted")
         self.state.setWordWrap(False)
         header.addWidget(self.state)
-        self.layout.addLayout(header)
+        self.layout.addWidget(self.header)
+        self.set_number(number)
 
         self.controls = QWidget()
         control_layout = QHBoxLayout(self.controls)
@@ -201,6 +257,7 @@ class CellWidget(QFrame):
         self.output_layout.setSpacing(2)
         self.layout.addWidget(self.output_box)
         self.output_box.hide()
+        self.output_collapsed = False
         self.rendered_output: Output | PlotData | PlotGroup | None = None
         self.steps_button: QPushButton | None = None
         self.steps_box: QWidget | None = None
@@ -288,18 +345,30 @@ class CellWidget(QFrame):
             self.select_button.setText(f"In[{index}]{suffix}")
         if self.output_caption is not None:
             self.output_caption.setText(f"Out[{index}]")
+        self.select_button.setVisible(self.cell.kind != "math" or number is not None)
+        self.refresh_header()
 
-    def set_selected(self, selected: bool):
+    def refresh_header(self):
+        self.state.setVisible(bool(self.state.text()))
+        self.header.setVisible(any(not widget.isHidden() for widget in
+                                   (self.select_button, self.details_button, self.state)))
+
+    def set_state(self, text: str):
+        self.state.setText(text)
+        self.refresh_header()
+
+    def set_selected(self, selected: bool, whole=False):
         self.setProperty("selected", selected)
         rail = self.cell_rail
         rail.setProperty("selected", selected)
+        rail.setProperty("whole", selected and whole)
         rail.style().unpolish(rail)
         rail.style().polish(rail)
         rail.update()
 
     def update_controls(self):
         plain_math = self.cell.kind == "math" and command_name(self.cell.text) is None
-        self.details_button.setVisible(plain_math)
+        self.details_button.setVisible(plain_math and self.details_button.isChecked())
         self.controls.setVisible(self.is_plot or (plain_math and self.details_button.isChecked()))
         self.operation_label.setVisible(not self.is_plot)
         self.operation.setVisible(not self.is_plot)
@@ -308,6 +377,7 @@ class CellWidget(QFrame):
             widget.setVisible(not self.is_plot and operation in VARIABLE_OPERATIONS)
         for widget in (self.lower_label, self.lower, self.upper_label, self.upper):
             widget.setVisible(self.is_plot or operation == Operation.DEFINITE_INTEGRAL)
+        self.refresh_header()
 
     def current_input(self):
         return (self.editor.toPlainText(), self.operation.currentData(), self.variable.text(),
@@ -323,6 +393,7 @@ class CellWidget(QFrame):
          self.cell.upper, self.cell.y_lower, self.cell.y_upper) = values
         self.cell.plot_ready = False
         self.cell.output = None
+        self.output_collapsed = False
         self.set_execution_number(None)
         self.update_controls()
         self.render_output()
@@ -337,7 +408,7 @@ class CellWidget(QFrame):
         self.details_button.setEnabled(not busy)
 
     def begin_run(self):
-        self.state.setText("실행 대기 · 이전 결과" if self.rendered_output is not None else "실행 대기")
+        self.set_state("실행 대기 · 이전 결과" if self.rendered_output is not None else "실행 대기")
 
     def formula(self, expression: str, *, name="step", points=12) -> FormulaLabel:
         command = command_name(self.cell.text) if self.cell.kind == "math" else None
@@ -345,7 +416,7 @@ class CellWidget(QFrame):
                     self.cell.input_operation >= Operation.NORMALIZE_CALCULUS)
         return FormulaLabel(expression, self.renderer, calculus=calculus, name=name, points=points)
 
-    def render_output(self, *, expand_steps=False, plot: PlotData | PlotGroup | None = None,
+    def render_output(self, *, plot: PlotData | PlotGroup | None = None,
                       restoration_error: Output | None = None):
         output = self.cell.output if plot is None else plot
         if restoration_error is not None:
@@ -353,12 +424,8 @@ class CellWidget(QFrame):
         is_error = isinstance(output, Output) and (
             output.error or output.status in ("INVALID_REQUEST", "ENGINE_ERROR", "INTERNAL_ERROR")
         )
-        self.state.setText("")
-        if is_error:
-            self.state.setText("오류")
+        self.set_state("오류" if is_error else "결과 접힘" if self.output_collapsed and output is not None else "")
         if output == self.rendered_output:
-            if expand_steps and self.steps_button is not None:
-                self.steps_button.setChecked(True)
             return
 
         self.output_box.hide()
@@ -374,12 +441,14 @@ class CellWidget(QFrame):
         self.output_caption = None
         if output is None:
             return
+        if is_error:
+            self.output_collapsed = False
         index = "" if self.execution_number is None else str(self.execution_number)
         self.output_caption = label(f"Out[{index}]", "outputCaption")
         self.output_layout.addWidget(self.output_caption)
         if is_error:
             self.output_layout.addWidget(label(output.error or output.status, "error"))
-            self.output_box.show()
+            self.output_box.setVisible(not self.output_collapsed)
             return
         if plot is not None:
             from plot import PlotGroup
@@ -394,7 +463,7 @@ class CellWidget(QFrame):
                     self.plot_widget.axes.set_xlabel(x_name)
                     self.plot_widget.axes.set_ylabel(y_name)
             self.output_layout.addWidget(self.plot_widget)
-            self.output_box.show()
+            self.output_box.setVisible(not self.output_collapsed)
             return
 
         if output.expression:
@@ -426,9 +495,13 @@ class CellWidget(QFrame):
             self.steps_button.setCheckable(True)
             self.steps_button.toggled.connect(self.toggle_steps)
             self.output_layout.addWidget(self.steps_button, alignment=Qt.AlignmentFlag.AlignLeft)
-            if expand_steps:
-                self.steps_button.setChecked(True)
-        self.output_box.show()
+        self.output_box.setVisible(not self.output_collapsed)
+
+    def toggle_output(self):
+        if self.rendered_output is not None and self.state.text() in ("", "결과 접힘"):
+            self.output_collapsed = not self.output_collapsed
+            self.output_box.setVisible(not self.output_collapsed)
+            self.set_state("결과 접힘" if self.output_collapsed else "")
 
     def toggle_steps(self, expanded: bool):
         steps = self.rendered_output.steps
@@ -464,6 +537,9 @@ class NotebookWindow(QMainWindow):
         self.folded_cells: set[CellWidget] = set()
         self.active: CellWidget | None = None
         self.range_anchor: CellWidget | None = None
+        self.insertion_point: InsertionPoint | None = None
+        self.whole_selection = False
+        self.gaps: dict[CellWidget, InsertionPoint] = {}
         self.path: Path | None = None
         self.dirty = False
         self.formula_renderer = FormulaRenderer(self)
@@ -504,24 +580,10 @@ class NotebookWindow(QMainWindow):
         content_layout.setContentsMargins(0, 0, 0, 0)
         content_layout.setSpacing(4)
         self.cell_layout = QVBoxLayout()
-        self.cell_layout.setSpacing(5)
+        self.cell_layout.setSpacing(0)
         content_layout.addLayout(self.cell_layout)
-        add_row = QHBoxLayout()
-        add_row.setContentsMargins(16, 0, 0, 0)
-        for caption, kind in (("+ 수식 셀", "math"), ("+ 텍스트 셀", "text")):
-            button = QPushButton(caption)
-            button.setObjectName("pageCommand")
-            button.clicked.connect(lambda _, value=kind: self.insert_cell(Cell(kind=value)))
-            add_row.addWidget(button)
-        graph_button = QPushButton("+ 그래프")
-        graph_button.setObjectName("pageCommand")
-        graph_menu = QMenu(graph_button)
-        graph_menu.addActions([self.plot2d_action, self.plot3d_action])
-        graph_button.setMenu(graph_menu)
-        add_row.addWidget(graph_button)
-        add_row.addStretch()
-        self.add_buttons = add_row
-        content_layout.addLayout(add_row)
+        self.end_gap = InsertionPoint(self)
+        self.cell_layout.addWidget(self.end_gap)
         content_layout.addStretch()
         page_layout.addStretch()
         page_layout.addWidget(self.content, 1)
@@ -561,19 +623,32 @@ class NotebookWindow(QMainWindow):
         self.text_action.setIconText("+ 텍스트")
         self.delete_action = self.action("셀 삭제", self.delete_cell)
         self.run_action = self.action("▶ 실행", self.run_selected)
-        self.run_action.setToolTip("선택 셀 실행 (Shift+Enter)")
+        self.run_action.setToolTip("선택 셀 실행 (Shift+Enter 또는 숫자 패드 Enter)")
         self.run_shortcut = QShortcut(self)
-        self.run_shortcut.setKeys([QKeySequence("Shift+Return"), QKeySequence("Shift+Enter")])
+        self.run_shortcut.setKeys([QKeySequence("Shift+Return"), QKeySequence("Shift+Enter"),
+                                   QKeySequence("Enter"), QKeySequence("Num+Enter")])
         self.run_shortcut.activated.connect(self.run_selected_from_keyboard)
-        self.all_action = self.action("전체 실행", self.run_all, "Ctrl+Shift+Return")
-        self.all_action.setShortcuts([QKeySequence("Ctrl+Shift+Return"), QKeySequence("Ctrl+Shift+Enter")])
+        self.all_action = self.action("전체 실행", self.run_all, "Ctrl+Alt+Return")
+        self.all_action.setShortcuts([QKeySequence("Ctrl+Alt+Return"), QKeySequence("Ctrl+Alt+Enter")])
         self.theme_action = self.action("다크 테마", lambda checked: self.set_theme(checked))
         self.theme_action.setCheckable(True)
         file_menu = self.menuBar().addMenu("파일")
         file_menu.addActions([self.new_action, self.open_action, self.save_action, self.save_as_action])
+        edit_menu = self.menuBar().addMenu("편집")
+        self.edit_actions = {}
+        for title, method, shortcut in (("실행 취소", "undo", "Ctrl+Z"), ("다시 실행", "redo", "Ctrl+Y"),
+                                        ("잘라내기", "cut", "Ctrl+X"), ("복사", "copy", "Ctrl+C"),
+                                        ("붙여넣기", "paste", "Ctrl+V"), ("모두 선택", "selectAll", "Ctrl+A")):
+            action = self.action(title, lambda checked=False, value=method: self.edit_focused(value), shortcut)
+            # Text widgets own their native editing shortcuts, including result-copy handling.
+            action.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
+            self.edit_actions[action] = method
+            edit_menu.addAction(action)
+        insert_menu = self.menuBar().addMenu("삽입")
+        insert_menu.addActions([self.math_action, self.text_action, self.plot2d_action, self.plot3d_action])
+        format_menu = self.menuBar().addMenu("서식")
         cell_menu = self.menuBar().addMenu("셀")
-        cell_menu.addActions([self.math_action, self.text_action, self.plot2d_action,
-                              self.plot3d_action, self.delete_action])
+        cell_menu.addAction(self.delete_action)
         cell_menu.addSeparator()
         self.previous_cell_action = self.action("이전 셀", lambda: self.navigate_cells(-1), "Ctrl+PgUp")
         self.next_cell_action = self.action("다음 셀", lambda: self.navigate_cells(1), "Ctrl+PgDown")
@@ -582,43 +657,63 @@ class NotebookWindow(QMainWindow):
                                                   "Ctrl+Shift+PgUp")
         self.extend_next_action = self.action("다음 셀까지 선택", lambda: self.navigate_cells(1, extend=True),
                                               "Ctrl+Shift+PgDown")
+        self.before_gap_action = self.action("이전 삽입 위치", lambda: self.focus_insertion(-1), "Ctrl+Alt+Up")
+        self.after_gap_action = self.action("다음 삽입 위치", lambda: self.focus_insertion(1), "Ctrl+Alt+Down")
         self.group_action = self.action("선택 셀 묶기", self.group_selection)
         self.toggle_group_action = self.action("묶음 접기/펼치기", self.toggle_active_group)
+        self.toggle_output_action = self.action("결과 접기/펼치기", lambda: self.active and self.active.toggle_output())
         self.ungroup_action = self.action("묶음 해제", self.ungroup)
         cell_menu.addActions([self.extend_previous_action, self.extend_next_action])
+        cell_menu.addActions([self.before_gap_action, self.after_gap_action])
         cell_menu.addSeparator()
-        cell_menu.addActions([self.group_action, self.toggle_group_action, self.ungroup_action])
-        self.menuBar().addMenu("실행").addActions([self.run_action, self.all_action])
-        input_menu = self.menuBar().addMenu("수식 입력")
+        cell_menu.addActions([self.group_action, self.toggle_group_action, self.ungroup_action, self.toggle_output_action])
+        graphics_menu = self.menuBar().addMenu("그래프")
+        graphics_menu.addActions([self.plot2d_action, self.plot3d_action])
+        self.plot_home_action = self.action("그래프 초기 보기", lambda: self.plot_operation("home"))
+        self.plot_save_action = self.action("그래프 이미지 저장…", lambda: self.plot_operation("save_figure"))
+        graphics_menu.addActions([self.plot_home_action, self.plot_save_action])
+        file_menu.addAction(self.plot_save_action)
+        evaluation_menu = self.menuBar().addMenu("계산")
+        evaluation_menu.addActions([self.run_action, self.all_action])
+        self.settings_action = self.action("연산 설정", self.toggle_operation_settings)
+        evaluation_menu.addAction(self.settings_action)
+        palette_menu = self.menuBar().addMenu("팔레트")
         self.direct_actions = {}
         for mode, (caption, _, _) in DIRECT_INPUTS.items():
             action = self.action(f"{caption} 직접 편집", lambda checked=False, value=mode: self.enter_direct_input(value))
-            input_menu.addAction(action)
+            format_menu.addAction(action)
             self.direct_actions[mode] = action
         self.text_input_action = self.action("텍스트 편집으로 돌아가기", self.exit_direct_input)
-        input_menu.addAction(self.text_input_action)
-        input_menu.addSeparator()
+        format_menu.addAction(self.text_input_action)
+        insert_menu.addSeparator()
         self.template_actions = {}
         for caption, (template, math_only) in TEMPLATES.items():
             action = self.action(caption, lambda checked=False, value=template: self.insert_template(value))
             action.setToolTip("현재 수식 입력의 커서 위치에 삽입")
-            input_menu.addAction(action)
+            insert_menu.addAction(action)
+            palette_menu.addAction(action)
             self.template_actions[action] = math_only
         self.preview_action = self.action("수식 입력 미리보기", lambda checked: self.schedule_preview())
         self.preview_action.setCheckable(True)
-        self.preview_action.setChecked(True)
-        input_menu.addSeparator()
-        input_menu.addAction(self.preview_action)
-        self.menuBar().addMenu("보기").addActions([self.theme_action, self.preview_action])
+        self.preview_action.setChecked(False)
+        window_menu = self.menuBar().addMenu("창")
+        window_menu.addActions([self.theme_action, self.preview_action])
+        help_menu = self.menuBar().addMenu("도움말")
+        self.example_actions = [self.action(title, lambda checked=False, value=name: self.open_example(value))
+                                for title, name in (("그래프 예제 열기", "graphs.wun"),
+                                                    ("세션 예제 열기", "session-graphs.wun"))]
+        help_menu.addActions(self.example_actions)
         self.command_bar = NotebookCommandBar(self, (
             (self.new_action, self.open_action, self.save_action),
             (self.math_action, self.text_action, self.graph_action),
             (self.run_action, self.all_action),
         ))
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.command_bar)
+        self.command_bar.toggleViewAction().setText("명령줄 표시")
+        window_menu.addAction(self.command_bar.toggleViewAction())
         self.mutating_actions = [self.new_action, self.open_action, self.save_action, self.save_as_action,
                                  self.math_action, self.text_action, self.graph_action, self.plot2d_action, self.plot3d_action,
-                                 self.delete_action, self.run_action, self.all_action]
+                                 self.delete_action, self.run_action, self.all_action, *self.example_actions]
 
     def set_theme(self, dark: bool):
         self.dark = dark
@@ -674,6 +769,10 @@ class NotebookWindow(QMainWindow):
                                    border-radius: 0; padding: 0; }
             QPushButton#cellRail:hover, QPushButton#cellRail:focus { background: $hover; }
             QPushButton#cellRail[selected='true'] { border-left: 2px solid $accent; }
+            QPushButton#cellRail[whole='true'] { background: $hover; border-left: 3px solid $accent; }
+            QFrame#insertionPoint { border: 0; border-bottom: 1px solid transparent; }
+            QFrame#insertionPoint:hover { border-bottom-color: $line; }
+            QFrame#insertionPoint:focus { border-bottom: 2px solid $accent; }
             QPushButton#cellNumber, QPushButton#copy, QPushButton#pageCommand {
                 background: transparent; border: 0; color: $muted; padding: 2px 4px; text-align: left;
             }
@@ -700,9 +799,18 @@ class NotebookWindow(QMainWindow):
                 widget.plot_widget.apply_palette()
 
     def focus_changed(self, _old, widget):
+        if isinstance(widget, InsertionPoint) and widget.notebook_window is self:
+            self.select_insertion(widget)
+            return
+        focused = widget
         while widget is not None:
             if isinstance(widget, CellWidget):
-                self.select_cell(widget)
+                if widget in self.cells:
+                    if focused in (widget.cell_rail, widget.select_button):
+                        if widget is not self.active or not self.whole_selection:
+                            self.select_range(widget, False, whole=True)
+                    elif widget is not self.active or self.whole_selection:
+                        self.select_range(widget, False)
                 return
             widget = widget.parentWidget()
 
@@ -719,9 +827,11 @@ class NotebookWindow(QMainWindow):
         first, last = sorted((self.cells.index(self.range_anchor), self.cells.index(self.active)))
         return self.cells[first:last + 1]
 
-    def select_range(self, widget: CellWidget, extend: bool):
+    def select_range(self, widget: CellWidget, extend: bool, *, whole=False):
         previous = self.selected_cells()
         old_active = self.active
+        self.insertion_point = None
+        self.whole_selection = whole or extend
         if extend and self.range_anchor is None:
             self.range_anchor = self.active
         elif not extend:
@@ -732,20 +842,90 @@ class NotebookWindow(QMainWindow):
             if deselected not in chosen:
                 deselected.set_selected(False)
         for selected in chosen:
-            if selected not in previous:
-                selected.set_selected(True)
+            selected.set_selected(True, self.whole_selection)
         self.update_actions()
         if old_active is not widget:
             self.schedule_preview()
 
     def select_from_rail(self, widget: CellWidget, extend: bool):
-        self.select_range(widget, extend)
+        self.select_range(widget, extend, whole=True)
         widget.cell_rail.setFocus(Qt.FocusReason.MouseFocusReason)
 
     def focus_cell_editor(self, widget: CellWidget):
-        self.select_cell(widget)
+        self.select_range(widget, False)
         widget.focus_input()
         self.scroll.ensureWidgetVisible(widget.input_widget)
+
+    def select_insertion(self, gap: InsertionPoint):
+        for widget in self.selected_cells():
+            widget.set_selected(False)
+        self.active = self.range_anchor = None
+        self.whole_selection = False
+        self.insertion_point = gap
+        self.clear_preview()
+        self.update_actions()
+
+    def gap_index(self, gap: InsertionPoint) -> int:
+        return self.cells.index(gap.before) if gap.before is not None else len(self.cells)
+
+    def start_insertion(self, gap: InsertionPoint):
+        if self.worker is not None:
+            return None
+        index = self.gap_index(gap)
+        self.select_insertion(gap)
+        return self.add_cell(Cell(), index=index).editor
+
+    def focus_insertion(self, offset: int):
+        gaps = [self.gaps[cell] for cell in self.cells if cell not in self.folded_cells] + [self.end_gap]
+        if self.insertion_point in gaps:
+            index = gaps.index(self.insertion_point) + offset
+        elif self.active is not None:
+            index = gaps.index(self.gaps[self.active]) + (1 if offset > 0 else 0)
+        else:
+            index = 0
+        gap = gaps[max(0, min(index, len(gaps) - 1))]
+        gap.setFocus()
+        self.scroll.ensureWidgetVisible(gap)
+
+    def edit_focused(self, method: str):
+        if self.insertion_point is not None:
+            if method == "paste" and QApplication.clipboard().text():
+                editor = self.start_insertion(self.insertion_point)
+                if editor is not None:
+                    editor.paste()
+            return
+        if self.active is None:
+            return
+        if self.whole_selection:
+            if method == "copy":
+                QApplication.clipboard().setText("\n\n".join(widget.cell.text for widget in self.selected_cells()))
+            return
+        focused = QApplication.focusWidget()
+        if isinstance(focused, FormulaLabel) and method == "copy":
+            QApplication.clipboard().setText(focused.source)
+            return
+        if not isinstance(focused, (QPlainTextEdit, QLineEdit)) or not self.active.isAncestorOf(focused):
+            direct = self.active.direct_editor
+            focused = direct.fields[0] if direct else self.active.editor
+        if self.worker is None or method in ("copy", "selectAll"):
+            getattr(focused, method)()
+
+    def plot_operation(self, method: str):
+        if self.active is not None and self.active.plot_widget is not None:
+            getattr(self.active.plot_widget.canvas.toolbar, method)()
+
+    def toggle_operation_settings(self):
+        if self.active is not None and self.active.cell.kind == "math" and command_name(self.active.cell.text) is None:
+            button = self.active.details_button
+            button.setChecked(not button.isChecked())
+
+    def open_example(self, name: str):
+        if self.worker is not None or not self.confirm_discard():
+            return
+        directory = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent / "examples"
+        if self.open_path(directory / name):
+            self.path = None
+            self.update_title()
 
     def enter_direct_input(self, mode: str):
         cell = self.active
@@ -824,6 +1004,7 @@ class NotebookWindow(QMainWindow):
     def on_cell_changed(self, widget: CellWidget):
         self.mark_dirty()
         if self.active is widget:
+            self.update_actions()
             self.schedule_preview()
 
     def navigate_cells(self, offset: int, *, extend=False):
@@ -833,9 +1014,17 @@ class NotebookWindow(QMainWindow):
         target = 0
         if self.active in visible:
             target = max(0, min(visible.index(self.active) + offset, len(visible) - 1))
+        elif self.insertion_point is not None:
+            index = self.gap_index(self.insertion_point)
+            target = sum(self.cells.index(widget) < index for widget in visible)
+            target = max(0, min(target - (offset < 0), len(visible) - 1))
         widget = visible[target]
-        self.select_range(widget, extend)
-        self.focus_cell_editor(widget)
+        if extend:
+            self.select_range(widget, True, whole=True)
+            widget.cell_rail.setFocus()
+            self.scroll.ensureWidgetVisible(widget)
+        else:
+            self.focus_cell_editor(widget)
 
     def group_for(self, widget: CellWidget | None) -> NotebookGroup | None:
         if widget is None:
@@ -883,9 +1072,11 @@ class NotebookWindow(QMainWindow):
             self.focus_cell_editor(self.group_for(self.active).first)
         for widget in hidden - previously_hidden:
             widget.hide()
+            self.gaps[widget].hide()
         for widget in previously_hidden - hidden:
             if widget in self.cells:
                 widget.show()
+                self.gaps[widget].show()
 
     def toggle_active_group(self):
         group = self.group_for(self.active)
@@ -915,6 +1106,9 @@ class NotebookWindow(QMainWindow):
         self.mark_dirty()
 
     def insert_cell(self, cell: Cell):
+        if self.insertion_point is not None:
+            self.add_cell(cell, index=self.gap_index(self.insertion_point))
+            return
         group = self.group_for(self.active)
         anchor = group.last if group is not None and group.collapsed else self.active
         index = self.cells.index(anchor) + 1 if anchor is not None else len(self.cells)
@@ -934,9 +1128,13 @@ class NotebookWindow(QMainWindow):
         widget.direct_mode_changed.connect(self.on_direct_mode_changed)
         widget.execute_requested.connect(self.run_selected_from_keyboard)
         widget.execute_all_requested.connect(self.run_all)
-        layout_index = self.cell_layout.indexOf(self.cells[index]) if index < len(self.cells) else -1
+        boundary = self.gaps[self.cells[index]] if index < len(self.cells) else self.end_gap
+        layout_index = self.cell_layout.indexOf(boundary)
         self.cells.insert(index, widget)
-        self.cell_layout.insertWidget(layout_index, widget)
+        gap = InsertionPoint(self, widget)
+        self.gaps[widget] = gap
+        self.cell_layout.insertWidget(layout_index, gap)
+        self.cell_layout.insertWidget(layout_index + 1, widget)
         for number in range(index + 1, len(self.cells)):
             self.cells[number].set_number(number + 1)
         if self.groups:
@@ -948,6 +1146,7 @@ class NotebookWindow(QMainWindow):
         if mark_dirty:
             self.mark_dirty()
         self.update_title()
+        return widget
 
     def add_plot(self, kind: str):
         self.insert_cell(Cell(kind=kind))
@@ -974,6 +1173,10 @@ class NotebookWindow(QMainWindow):
         self.cell_layout.removeWidget(widget)
         widget.hide()
         widget.deleteLater()
+        gap = self.gaps.pop(widget)
+        self.cell_layout.removeWidget(gap)
+        gap.hide()
+        gap.deleteLater()
         for number, cell in enumerate(self.cells, 1):
             cell.set_number(number)
         self.sync_groups()
@@ -990,8 +1193,17 @@ class NotebookWindow(QMainWindow):
         for action in self.mutating_actions:
             action.setEnabled(idle)
         self.delete_action.setEnabled(idle and self.active is not None)
-        self.run_action.setEnabled(idle and self.active is not None and self.active.cell.kind != "text")
+        self.run_action.setEnabled(idle and any(widget.cell.kind != "text" for widget in self.selected_cells()))
         self.run_shortcut.setEnabled(self.run_action.isEnabled())
+        for action, method in self.edit_actions.items():
+            action.setEnabled((idle and method == "paste" and self.insertion_point is not None)
+                              or (self.active is not None and (idle or method in ("copy", "selectAll"))
+                                  and (not self.whole_selection or method == "copy")))
+        self.settings_action.setEnabled(idle and self.active is not None and self.active.cell.kind == "math"
+                                        and command_name(self.active.cell.text) is None)
+        has_plot = self.active is not None and self.active.plot_widget is not None
+        self.plot_home_action.setEnabled(has_plot)
+        self.plot_save_action.setEnabled(has_plot)
         direct = self.active is not None and self.active.direct_editor is not None
         for action in self.direct_actions.values():
             action.setEnabled(idle and not direct and self.active is not None and self.active.cell.kind == "math")
@@ -1007,26 +1219,24 @@ class NotebookWindow(QMainWindow):
         current_group = self.group_for(self.active)
         self.group_action.setEnabled(idle and len(chosen) > 1 and not any(self.group_for(widget) for widget in chosen))
         self.toggle_group_action.setEnabled(idle and current_group is not None)
+        self.toggle_output_action.setEnabled(idle and self.active is not None and self.active.rendered_output is not None
+                                             and self.active.state.text() in ("", "결과 접힘"))
         self.ungroup_action.setEnabled(idle and current_group is not None)
         for group in self.groups:
             group.header.setEnabled(idle)
         self.all_action.setEnabled(idle and any(widget.cell.kind != "text" for widget in self.cells))
-        for index in range(self.add_buttons.count()):
-            widget = self.add_buttons.itemAt(index).widget()
-            if widget is not None:
-                widget.setEnabled(idle)
 
     def run_selected(self):
-        if self.active is not None and self.active.cell.kind != "text":
-            self.run([self.cells.index(self.active)])
+        self.run([self.cells.index(widget) for widget in self.selected_cells() if widget.cell.kind != "text"])
 
     def run_selected_from_keyboard(self):
-        if self.worker is not None or self.active is None or self.active.cell.kind == "text":
+        if self.worker is not None or not self.run_action.isEnabled():
             return
         widget = self.active
+        single = len(self.selected_cells()) == 1
         self.run_selected()
         # Disabling the executed cell's controls can move focus synchronously.
-        if widget is self.cells[-1]:
+        if single and widget is self.cells[-1]:
             self.advance_after_run = widget, QApplication.focusWidget()
 
     def run_all(self):
@@ -1059,7 +1269,7 @@ class NotebookWindow(QMainWindow):
 
     def cell_started(self, index: int):
         widget = self.cells[index]
-        widget.state.setText("실행 중… · 이전 결과" if widget.rendered_output is not None else "실행 중…")
+        widget.set_state("실행 중… · 이전 결과" if widget.rendered_output is not None else "실행 중…")
         self.statusBar().showMessage(f"셀 {index + 1} 실행 중…")
 
     def cell_finished(self, index: int, number: int, output: Output | PlotData | PlotGroup):
@@ -1082,7 +1292,6 @@ class NotebookWindow(QMainWindow):
         batch = self.pending_results[:limit]
         del self.pending_results[:len(batch)]
         if batch:
-            expand_steps = len(self.worker.requests) == 1
             for index, number, output in batch:
                 widget = self.cells[index]
                 if self.worker.restoring:
@@ -1093,7 +1302,7 @@ class NotebookWindow(QMainWindow):
                 if isinstance(output, Output):
                     widget.cell.output = output
                     widget.cell.plot_ready = False
-                    widget.render_output(expand_steps=expand_steps)
+                    widget.render_output()
                 else:
                     try:
                         widget.cell.output = None
@@ -1113,7 +1322,7 @@ class NotebookWindow(QMainWindow):
         if not widget.cell.plot_ready:
             widget.render_output()
             if output != widget.cell.output:
-                widget.state.setText("세션 재평가 결과 다름 · 저장 결과")
+                widget.set_state("세션 재평가 결과 다름 · 저장 결과")
                 return False
             return True
         if isinstance(output, Output):
@@ -1125,7 +1334,7 @@ class NotebookWindow(QMainWindow):
             except Exception as exc:
                 error = Output("INTERNAL_ERROR", error=str(exc))
         widget.render_output(restoration_error=error)
-        widget.state.setText("그래프 복원 오류")
+        widget.set_state("그래프 복원 오류")
         return False
 
     def finish_execution(self):
@@ -1165,6 +1374,8 @@ class NotebookWindow(QMainWindow):
         self.clear_preview()
         self.active = None
         self.range_anchor = None
+        self.insertion_point = None
+        self.whole_selection = False
         for group in self.groups[:]:
             self.remove_group(group)
         self.folded_cells.clear()
@@ -1172,6 +1383,10 @@ class NotebookWindow(QMainWindow):
             self.cell_layout.removeWidget(widget)
             widget.hide()
             widget.deleteLater()
+            gap = self.gaps.pop(widget)
+            self.cell_layout.removeWidget(gap)
+            gap.hide()
+            gap.deleteLater()
         self.cells.clear()
         self.path, self.dirty = path, False
         for cell in cells:
@@ -1183,6 +1398,8 @@ class NotebookWindow(QMainWindow):
         if self.cells:
             self.select_cell(self.cells[0])
             self.cells[0].focus_input()
+        else:
+            self.end_gap.setFocus()
         self.update_title()
         self.update_actions()
         self.scroll.verticalScrollBar().setValue(0)
