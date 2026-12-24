@@ -516,6 +516,62 @@ class NotebookTests(unittest.TestCase):
         self.assertFalse(window.whole_selection)
         self.assertEqual(window.selected_cells(), [first])
 
+    def test_nested_direct_structure_history_and_reopen(self):
+        window = self.window
+        cell = window.cells[0]
+        cell.editor.setPlainText("4/2")
+        window.enter_direct_input("fraction")
+        direct = cell.direct_editor
+        QTest.keyClick(direct.fields[0], Qt.Key.Key_2, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(cell.cell.text, "(sqrt(4))/(2)")
+        root = direct.child_editors[0]
+        QTest.keyClick(root.fields[0], Qt.Key.Key_6, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(cell.cell.text, "(sqrt((4)^(2)))/(2)")
+        power = root.child_editors[0]
+        self.assertIs(self.app.focusWidget(), power.fields[1])
+        QTest.keyClick(power.fields[1], Qt.Key.Key_Space, Qt.KeyboardModifier.ControlModifier)
+        self.assertIs(self.app.focusWidget(), direct.fields[1])
+        QTest.keyClick(direct.fields[1], Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(cell.cell.text, "(sqrt(4))/(2)")
+        QTest.keyClick(self.app.focusWidget(), Qt.Key.Key_Y, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(cell.cell.text, "(sqrt((4)^(2)))/(2)")
+        window.run_selected()
+        self.wait_for_engine()
+        self.assertEqual(cell.cell.output.expression, "2", cell.cell.output.error)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "nested.wun"
+            self.assertTrue(window.write_path(path))
+            self.assertTrue(window.open_path(path))
+            self.wait_for_engine()
+            restored = window.cells[0]
+            self.assertEqual(restored.cell.text, "(sqrt((4)^(2)))/(2)")
+            self.assertEqual([field.text() for field in restored.direct_editor.visible_fields()], ["4", "2", "2"])
+            self.assertEqual(restored.cell.output.expression, "2")
+
+    def test_nested_template_cursor_selection_and_palette(self):
+        window = self.window
+        editor = window.cells[0].editor
+        editor.setPlainText("1+x")
+        cursor = editor.textCursor()
+        cursor.setPosition(2)
+        cursor.movePosition(QTextCursor.MoveOperation.End, QTextCursor.MoveMode.KeepAnchor)
+        editor.setTextCursor(cursor)
+        QTest.keyClick(editor, Qt.Key.Key_Slash, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(editor.toPlainText(), "1+(x)/(?)")
+        self.assertEqual(editor.textCursor().selectedText(), "?")
+        QTest.keyClick(editor, Qt.Key.Key_2, Qt.KeyboardModifier.ControlModifier)
+        QTest.keyClicks(editor, "4")
+        QTest.keyClick(editor, Qt.Key.Key_Tab)
+        self.assertEqual(editor.toPlainText(), "1+(x)/(sqrt(4))")
+        self.assertFalse(editor.slots)
+        self.assertEqual(editor.textCursor().position(), len(editor.toPlainText()))
+        window.palette_action.trigger()
+        self.assertTrue(window.math_palette.isVisible())
+        window.symbol_actions[2].trigger()
+        window.symbol_actions[0].trigger()
+        self.assertTrue(editor.toPlainText().endswith("*pi"))
+        window.math_palette.close()
+
     def test_empty_graph_insert_keyboard_execution_and_reopen(self):
         window = self.window
         window.plot2d_action.trigger()
