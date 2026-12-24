@@ -139,6 +139,40 @@ class SamplerTests(unittest.TestCase):
 
 
 class GraphNotebookTests(unittest.TestCase):
+    def test_graph_row_survives_notebook_reopen(self):
+        app = QApplication.instance() or QApplication([])
+        window = NotebookWindow()
+        window.show()
+
+        def wait():
+            deadline = time.monotonic() + 15
+            while window.worker is not None and time.monotonic() < deadline:
+                app.processEvents()
+                time.sleep(0.01)
+            self.assertIsNone(window.worker)
+
+        source = "{DensityPlot[Sin[x]*Sin[y],{x,0,Pi},{y,0,Pi}],Plot3D[x+y,{x,0,1},{y,0,1}]}"
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "plot-row.wun"
+                window.reset_document([Cell(text=source)])
+                window.run_all()
+                wait()
+                self.assertTrue(window.cells[0].cell.plot_ready)
+                self.assertEqual(len(window.cells[0].plot_widget.plots), 2)
+                self.assertEqual(window.cells[0].output_caption.text(), "Out[1]")
+                self.assertTrue(window.write_path(path))
+                self.assertTrue(window.open_path(path))
+                wait()
+                restored = window.cells[0]
+                self.assertEqual(restored.cell.text, source)
+                self.assertEqual([plot.axes.name for plot in restored.plot_widget.plots],
+                                 ["rectilinear", "3d"])
+                self.assertFalse(window.dirty)
+        finally:
+            window.dirty = False
+            window.close()
+
     def test_group_layout_and_context_plot_actions(self):
         from plot_widget import PlotGroupWidget
 
