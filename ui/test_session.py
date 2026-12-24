@@ -50,7 +50,7 @@ class SessionTests(unittest.TestCase):
         self.result("ab-a", "2")
         self.result("a=-2/3", "-2/3")
         self.result("a^2", "4/9")
-        self.assertNotEqual(self.evaluate("a ab").status, "OK")
+        self.result("a ab", "-14/3")
 
     def test_function_definition_calculation_and_derivative(self):
         self.result("f(x)=x^2+3*x+2", "2 + 3*x + x^2")
@@ -127,7 +127,10 @@ class SessionTests(unittest.TestCase):
         self.result("Sin[a]", "1")
         self.result("piano=5", "5")
         self.result("2piano+Sin[π/2]", "11")
-        for source in ("πx", "piano π", "2 3", "2.5x", "π=3", "a ab"):
+        self.result("πx", "x*pi")
+        self.result("piano π", "5*pi")
+        self.result("2 3", "6")
+        for source in ("2.5x", "1e-3", "1.2.3", "π=3", "foo(x)"):
             with self.subTest(source=source):
                 self.assertNotEqual(self.evaluate(source).status, "OK")
 
@@ -170,6 +173,35 @@ class SessionTests(unittest.TestCase):
         np.testing.assert_allclose(curve.y, np.sin(np.pi*curve.x/2))
         self.result("x", "3")
         self.assertEqual(self.session.history[-2], HistoryEntry("plot"))
+
+    def test_p1a_equations_and_styled_basic_plots(self):
+        self.result("a=1", "1")
+        self.result("f[x_,y_]:=2 x+y", "2*x + y")
+        for source, fields in (("Solve[x^2==1,x]", {}), ("Solve[x^2==a,x]", {}),
+                               ("x^2==a", {"operation": Operation.SOLVE.name})):
+            with self.subTest(source=source):
+                solved = self.evaluate(source, **fields)
+                self.assertEqual(solved.status, "OK", solved.error)
+                self.assertEqual(solved.roots, ["-1", "1"])
+        for source in ("Solve[x===1,x]", "Solve[x==1==2,x]", "Solve[x==,x]", "x==1"):
+            with self.subTest(source=source):
+                self.assertNotEqual(self.evaluate(source).status, "OK")
+        line = self.evaluate("Plot[2x,{x,0,1}]")
+        np.testing.assert_allclose(line.y, 2*line.x)
+        axes_off = self.evaluate("Plot[Sin[x],{x,0,Pi},Axes->False]")
+        self.assertFalse(axes_off.style.axes)
+        np.testing.assert_allclose(axes_off.y, np.sin(axes_off.x))
+        styled = Cell(text='Plot[Sin[x],{x,0,Pi},Axes->False,LineColor->"red"]')
+        before = encode([styled])
+        graph = self.session.evaluate(styled)
+        self.assertEqual(graph.style, PlotStyle(axes=False, line_color="red"))
+        np.testing.assert_allclose(graph.y, np.sin(graph.x))
+        self.assertEqual(encode([styled]), before)
+        surface = self.evaluate('Plot3D[f[u,v],{u,0,a},{v,0,2a},ColorMap->"plasma",ColorBar->True]')
+        self.assertEqual(surface.axis_names, ("u", "v", "z"))
+        self.assertEqual(surface.style, PlotStyle(colormap="plasma", colorbar=True))
+        np.testing.assert_allclose(surface.z, 2*surface.x + surface.y)
+        self.assertEqual(self.session.history[-1], HistoryEntry("plot"))
 
     def test_plot_commands_and_axes_shadow_globals(self):
         self.result("x=100", "100")

@@ -26,10 +26,10 @@ from dataclasses import dataclass, replace
 
 from whales_union import Engine, Operation
 
-from advanced_commands import ADVANCED_GRAPH_COMMANDS, parse_advanced_command
+from advanced_commands import ADVANCED_GRAPH_COMMANDS, GRAPH_COMMANDS, parse_advanced_command
 from commands import (
     COMMAND_ARITIES, FUNCTION_ALIASES, _arguments, _range, _variable, command_name,
-    parse_command,
+    normalize_expression, parse_command,
 )
 from notebook import Cell, Output, PLOT_KINDS, VARIABLE_OPERATIONS
 from plot import PlotData, PlotSpec, sample_plot, sample_plot_spec
@@ -40,10 +40,9 @@ _ASSIGNMENT = re.compile(
     r"\s*([A-Za-z][A-Za-z0-9_]*)\s*(?:\(([^()]*)\)\s*="
     r"|\[([^\[\]]*)\]\s*:=|=)(?!=)\s*(.*)", re.DOTALL
 )
-_MATH_TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9_]*|[0-9]+|[^\s]")
-_PLOT_TOKEN = re.compile(
+_TOKEN = re.compile(
     r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
-    r"|[A-Za-z][A-Za-z0-9_]*|[^\s]"
+    r"|[A-Za-z][A-Za-z0-9_]*|==|[^\s]"
 )
 _RESERVED = set(COMMAND_ARITIES) | set(ADVANCED_GRAPH_COMMANDS) | {"Out", "pi", "Pi", "E", "e"}
 _REAL_FUNCTIONS = set(FUNCTION_ALIASES.values())
@@ -143,14 +142,17 @@ class NotebookSession:
         if len(source) > _MAX_EXPRESSION or depth >= _MAX_DEPTH:
             raise ValueError("수식 또는 함수 호출이 너무 복잡합니다.")
         scope = {} if scope is None else scope
-        tokens = (_PLOT_TOKEN if numeric else _MATH_TOKEN).findall(source)
+        matches = list(_TOKEN.finditer(source))
+        tokens = [match[0] for match in matches]
         pieces: list[str] = []
         size = 0
         index = 0
         previous = ""
+        previous_end = 0
         while index < len(tokens):
             token = tokens[index]
             next_token = tokens[index + 1] if index + 1 < len(tokens) else ""
+            gap = matches[index].start() > previous_end
             opening = next_token in ("(", "[")
             function = token in self._functions and token not in scope
             builtin = token.lower() in FUNCTION_ALIASES
@@ -158,18 +160,17 @@ class NotebookSession:
             atom = _is_symbol(token) or _is_number(token) or token == "%"
             previous_atom = _is_symbol(previous) or _is_number(previous) or previous == "%"
             if (previous_atom or previous in (")", "]")) and (atom or token == "("):
-                implicit = (
-                    (_is_number(previous) or previous in (")", "]"))
-                    and (_is_symbol(token) or token in ("(", "%"))
-                ) or (_is_name(previous) and len(previous) == 1 and token == "(")
-                if not implicit:
-                    raise ValueError("곱셈에는 *를 사용하세요.")
+                # Check adjacency before substitution hides the original tokens.
+                if _is_number(previous) and _is_number(token) and not gap:
+                    raise ValueError("숫자 사이에는 연산자를 입력하세요.")
+                if token == "(" and _is_symbol(previous) and not gap and len(previous) != 1:
+                    raise ValueError(f"지원하지 않는 함수입니다 ({previous}).")
                 pieces.append("*")
 
             end_token = token
             if call:
                 end = _group_end(tokens, index + 1)
-                arguments = _arguments(" ".join(tokens[index + 1:end + 1]))
+                arguments = _arguments(source[matches[index + 1].start():matches[end].end()])
                 if token == "Out":
                     if len(arguments) != 1 or not re.fullmatch(r"[0-9]{1,12}", arguments[0]):
                         raise ValueError("Out[n]에는 양의 실행 번호를 입력하세요.")
@@ -210,6 +211,8 @@ class NotebookSession:
                 piece = f"({self._variables[token]})"
             elif token in ("Pi", "π"):
                 piece = "pi"
+            elif _is_number(token) and not numeric and not re.fullmatch(r"[0-9]+", token):
+                raise ValueError("정확한 기호 연산에는 정수 및 유리수를 입력하세요.")
             elif token in ("[", "]", "{", "}", ",", ":", ".", ";", "\0"):
                 raise ValueError("지원하지 않는 수식 문법입니다.")
             else:
@@ -220,6 +223,7 @@ class NotebookSession:
                 raise ValueError("치환한 수식이 너무 깁니다.")
             pieces.append(piece)
             previous = end_token
+            previous_end = matches[index].end()
             index += 1
         return " ".join(pieces)
 
@@ -253,11 +257,10 @@ class NotebookSession:
             fields[1:] = self._expanded_ranges(ranges, numeric=numeric)
         return parse_command(name + "[" + ",".join(fields) + "]")
 
-    def _advanced_command(self, source: str, name: str) -> PlotSpec:
+    def _advanced_command(self, source: str, name: str, fields: list[str]) -> PlotSpec:
         if len(source) > _MAX_EXPRESSION:
             raise ValueError("그래프 명령이 너무 깁니다.")
-        _, expression_count, range_count = ADVANCED_GRAPH_COMMANDS[name]
-        fields = _arguments(source[source.index("["):].rstrip())
+        _, expression_count, range_count = GRAPH_COMMANDS[name]
         required = 1 + range_count
         if len(fields) < required:
             raise ValueError(f"{name} 명령의 수식과 범위를 확인하세요.")
@@ -280,8 +283,10 @@ class NotebookSession:
 
     def _request(self, cell: Cell) -> Cell | PlotSpec:
         name = command_name(cell.text) if cell.kind == "math" else None
-        if name in ADVANCED_GRAPH_COMMANDS:
-            return self._advanced_command(cell.text, name)
+        if name in GRAPH_COMMANDS:
+            fields = _arguments(cell.text[cell.text.index("["):].rstrip())
+            if name in ADVANCED_GRAPH_COMMANDS or len(fields) > 1 + GRAPH_COMMANDS[name][2]:
+                return self._advanced_command(cell.text, name, fields)
         if name in COMMAND_ARITIES:
             return self._command(cell.text, name)
         if cell.kind in PLOT_KINDS:
@@ -300,10 +305,13 @@ class NotebookSession:
         operation = Operation[cell.operation]
         variable = cell.variable.strip() or "x"
         scope = self._bound_scope([variable]) if operation in VARIABLE_OPERATIONS else {}
-        request = replace(cell, text=self._expand(cell.text, scope))
+        expanded = self._expand(cell.text, scope)
+        if operation == Operation.SOLVE:
+            return parse_command(f"Solve[{expanded},{variable}]")
+        request = replace(cell, text=normalize_expression(expanded))
         if operation == Operation.DEFINITE_INTEGRAL:
-            request.lower = self._expand(cell.lower)
-            request.upper = self._expand(cell.upper)
+            request.lower = normalize_expression(self._expand(cell.lower))
+            request.upper = normalize_expression(self._expand(cell.upper))
         return request
 
     def _evaluate_scalar(self, source: str, operation: Operation, *, referenced=False) -> Output:
@@ -342,7 +350,7 @@ class NotebookSession:
         if parens is None and brackets is None:
             if name in self._functions:
                 raise ValueError("이미 함수로 정의된 이름입니다.")
-            expanded = self._expand(body)
+            expanded = normalize_expression(self._expand(body))
             if name in _IDENTIFIER.findall(expanded):
                 raise ValueError(f"순환 변수 정의입니다 ({name}).")
             output = self._evaluate_scalar(expanded, Operation.EXPAND)
@@ -368,7 +376,7 @@ class NotebookSession:
         self._functions[name] = _Function(tuple(parameters), body)
         validated = False
         try:
-            expanded = self._expand(body, self._bound_scope(parameters), (name,))
+            expanded = normalize_expression(self._expand(body, self._bound_scope(parameters), (name,)))
             output = self._evaluate_scalar(expanded, Operation.EXPAND)
             validated = output.status == "OK"
         finally:
