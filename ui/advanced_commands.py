@@ -16,6 +16,8 @@ ADVANCED_GRAPH_COMMANDS = {
     "DensityPlot": ("density", 1, 2),
     "ContourPlot": ("contour", 1, 2),
 }
+BASIC_GRAPH_COMMANDS = {"Plot": ("plot2d", 1, 1), "Plot3D": ("plot3d", 1, 2)}
+GRAPH_COMMANDS = {**BASIC_GRAPH_COMMANDS, **ADVANCED_GRAPH_COMMANDS}
 
 _STYLE_OPTIONS = {
     "ColorMap": ("colormap", "string"),
@@ -31,6 +33,8 @@ _COMMON_OPTIONS = {"Axes", "Grid"}
 _CURVE_OPTIONS = _COMMON_OPTIONS | {"LineColor", "LineStyle", "LineWidth"}
 _FIELD_OPTIONS = _COMMON_OPTIONS | {"ColorMap", "ColorBar"}
 _OPTIONS_BY_KIND = {
+    "plot2d": _CURVE_OPTIONS,
+    "plot3d": _FIELD_OPTIONS,
     "parametric2d": _CURVE_OPTIONS,
     "parametric3d": _CURVE_OPTIONS,
     "density": _FIELD_OPTIONS,
@@ -77,19 +81,22 @@ def _plot_style(fields: list[str], plot_kind: str) -> PlotStyle:
 
 
 def parse_advanced_command(source: str) -> PlotSpec | None:
-    """Return a validated advanced graph spec, or None for an unrelated input.
+    """Return a graph spec for advanced commands and basic plots with options.
 
     ValueError denotes a recognized but invalid command. The notebook may retain
     the original input and use sample_plot_spec() on the returned specification.
+    Basic plots without options return None for legacy parse_command callers.
     """
     command = command_name(source)
-    if command not in ADVANCED_GRAPH_COMMANDS:
+    if command not in GRAPH_COMMANDS:
         return None
     if len(source) > 8192:
         raise ValueError("그래프 명령이 너무 깁니다.")
-    kind, expression_count, range_count = ADVANCED_GRAPH_COMMANDS[command]
+    kind, expression_count, range_count = GRAPH_COMMANDS[command]
     fields = _arguments(source[source.index("["):].rstrip())
     required = 1 + range_count
+    if command in BASIC_GRAPH_COMMANDS and len(fields) <= required:
+        return None
     if len(fields) < required:
         raise ValueError(f"{command} 명령의 수식과 범위를 확인하세요.")
 
