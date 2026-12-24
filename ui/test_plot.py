@@ -12,7 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import numpy as np
 from PySide6.QtCore import QCoreApplication, QEvent, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMenu
 
 from main import NotebookWindow
 from notebook import Cell, load
@@ -139,6 +139,40 @@ class SamplerTests(unittest.TestCase):
 
 
 class GraphNotebookTests(unittest.TestCase):
+    def test_group_layout_and_context_plot_actions(self):
+        from plot_widget import PlotGroupWidget
+
+        app = QApplication.instance() or QApplication([])
+        line = sample_plot_spec(parse_advanced_command("Plot[{Sin[x],Cos[x]},{x,0,Pi},PlotLegends->Automatic]"))
+        surface = sample_plot(graph("x+y", kind="plot3d"))
+        group = PlotGroupWidget(PlotGroup((line, surface)))
+        group.resize(850, 400)
+        group.show()
+        try:
+            app.processEvents()
+            self.assertEqual(group.columns, 2)
+            line_widget, surface_widget = group.plots
+            self.assertEqual(len(line_widget.axes.lines), 2)
+            self.assertIsNotNone(line_widget.axes.get_legend())
+            self.assertEqual(surface_widget.axes.name, "3d")
+            self.assertTrue(line_widget.toolbar.isHidden())
+            QTest.mouseClick(line_widget.canvas, Qt.MouseButton.RightButton,
+                             pos=line_widget.canvas.rect().center())
+            menus = [menu for menu in line_widget.findChildren(QMenu) if menu.isVisible()]
+            self.assertEqual(len(menus), 1)
+            captions = {action.text(): action for action in menus[0].actions()}
+            self.assertIn("이미지 저장…", captions)
+            captions["이동"].trigger()
+            self.assertTrue(line_widget.toolbar.mode)
+            captions["그래프 크기"].menu().actions()[-1].trigger()
+            self.assertEqual(line_widget.canvas.height(), 520)
+            menus[0].close()
+            group.resize(480, 880)
+            app.processEvents()
+            self.assertEqual(group.columns, 1)
+        finally:
+            group.close()
+
     def test_example_execution_navigation_and_round_trip(self):
         app = QApplication.instance() or QApplication([])
         window = NotebookWindow()
