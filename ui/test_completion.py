@@ -15,7 +15,7 @@ from main import ExpressionEditor, NotebookWindow
 from advanced_commands import ADVANCED_GRAPH_COMMANDS, GRAPH_COMMANDS, _OPTIONS_BY_KIND, parse_advanced_command
 from commands import COMMAND_ARITIES, FUNCTION_ALIASES, parse_command
 from completion import COMMAND_HELP, attach, completion_entries
-from plot import COLOR_MAPS, LINE_COLORS, LINE_STYLES, PlotStyle
+from plot import COLOR_MAPS, LEGEND_VALUES, LINE_COLORS, LINE_STYLES, PlotStyle
 
 
 class CatalogTests(unittest.TestCase):
@@ -82,6 +82,8 @@ class CatalogTests(unittest.TestCase):
                          {"True", "False"})
         self.assertEqual({entry.name for entry in completion_entries('Plot[x,{x,0,1},LineColor->"')},
                          set(LINE_COLORS))
+        self.assertEqual({entry.name for entry in completion_entries("Plot[x,{x,0,1},PlotLegends->")},
+                         set(LEGEND_VALUES))
 
 
 class CompletionQtTests(unittest.TestCase):
@@ -174,7 +176,7 @@ class CompletionQtTests(unittest.TestCase):
         self.editor.setTextCursor(cursor)
         self.type_text(",")
         self.assertTrue(self.controller.popup.isVisible())
-        self.assertEqual(self.controller.completer.completionCount(), 5)
+        self.assertEqual(self.controller.completer.completionCount(), len(_OPTIONS_BY_KIND["plot2d"]))
         self.type_text("Ax")
         self.assertTrue(self.controller.popup.isVisible())
         QTest.keyClick(self.editor, Qt.Key.Key_Tab)
