@@ -11,7 +11,7 @@ from PySide6.QtGui import QColor, QFont, QPalette, QStandardItem, QStandardItemM
 from PySide6.QtGui import QSyntaxHighlighter, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import QApplication, QCompleter, QPlainTextEdit
 
-from advanced_commands import ADVANCED_GRAPH_COMMANDS, GRAPH_COMMANDS, _OPTIONS_BY_KIND, _STYLE_OPTIONS
+from advanced_commands import ADVANCED_GRAPH_COMMANDS, GRAPH_COMMANDS, PLOT_COLORS, _OPTIONS_BY_KIND, _STYLE_OPTIONS
 from commands import COMMAND_ARITIES, FUNCTION_ALIASES, command_name
 from locale_ui import tr
 from plot import COLOR_MAPS, LEGEND_VALUES, LINE_COLORS, LINE_STYLES, PlotStyle
@@ -30,7 +30,7 @@ class CompletionEntry:
 COMMAND_HELP = {
     "Expand": ("Expand[expr]", "다항식 전개"),
     "Factor": ("Factor[expr] / Factor[expr,x]", "지정 변수의 다항식 인수분해"),
-    "Solve": ("Solve[eq,x]", "2차 이하 방정식의 실근 (== 또는 = 사용)"),
+    "Solve": ("Solve[eq,x] / Solve[eq,x,Reals]", "2차 이하 방정식의 실근 (== 또는 = 사용)"),
     "D": ("D[expr,x]", "지정 변수로 미분"),
     "Integrate": ("Integrate[expr,x] / Integrate[expr,{x,a,b}]", "부정적분 또는 정적분"),
     "Plot": ("Plot[expr,{x,a,b}]", "2D 함수 그래프 (복수 수식은 목록으로 입력)"),
@@ -49,16 +49,24 @@ for name, (kind, expression_count, range_count) in ADVANCED_GRAPH_COMMANDS.items
     COMMAND_HELP[name] = (f"{name}[{expressions},{ranges}]", f"{_GRAPH_HELP[kind]} (선택 옵션 도움말)")
 
 
+def _style_default(defaults: PlotStyle, attribute: str, value_type: str) -> str:
+    value = getattr(defaults, attribute)
+    if value_type == "directive":
+        return value.capitalize()
+    return f'"{value}"' if value_type == "string" else str(value)
+
+
 def _style_help(command: str) -> str:
     kind = GRAPH_COMMANDS[command][0]
     defaults = PlotStyle()
     examples = []
     for name, (attribute, value_type) in _STYLE_OPTIONS.items():
         if name in _OPTIONS_BY_KIND[kind]:
-            value = getattr(defaults, attribute)
-            formatted = f'"{value}"' if value_type == "string" else str(value)
+            formatted = _style_default(defaults, attribute, value_type)
             example = f"{name}->{formatted}"
-            if attribute in _STYLE_CHOICES:
+            if value_type == "directive":
+                example += f" ({', '.join(PLOT_COLORS)} / Directive[Blue,AbsoluteThickness[3]])"
+            elif attribute in _STYLE_CHOICES:
                 example += f" ({', '.join(_STYLE_CHOICES[attribute])})"
             elif value_type == "boolean":
                 example += " (True, False)"
@@ -118,6 +126,12 @@ def _option_entries(before: str) -> list[CompletionEntry] | None:
     if not all(fields[:required]):
         return None
     used = {field.split("->", 1)[0].strip() for field in fields[required:]}
+    if "LineColor" in used:
+        used.add("PlotStyle")
+    if "PlotStyle" in used:
+        used.add("LineColor")
+        if any(re.match(r"PlotStyle\s*->\s*Directive\s*\[", field) for field in fields[required:]):
+            used.add("LineWidth")
     defaults = PlotStyle()
     tail = group[start:].strip()
     if tail:
@@ -130,9 +144,14 @@ def _option_entries(before: str) -> list[CompletionEntry] | None:
         attribute, value_type = _STYLE_OPTIONS[name]
         if quote and value_type != "string":
             return []
-        values = (_STYLE_CHOICES[attribute] if value_type in ("string", "legend") else
-                  ("True", "False") if value_type == "boolean" else
-                  (str(getattr(defaults, attribute)),))
+        if value_type == "directive":
+            values = list(PLOT_COLORS)
+            if "LineWidth" not in used:
+                values.append("Directive[Blue,AbsoluteThickness[3]]")
+        else:
+            values = (_STYLE_CHOICES[attribute] if value_type in ("string", "legend") else
+                      ("True", "False") if value_type == "boolean" else
+                      (str(getattr(defaults, attribute)),))
         return [CompletionEntry(value, f'{name}->"{value}"' if value_type == "string" else f"{name}->{value}",
                                 "옵션 값", "value", value=f'"{value}"' if value_type == "string" else value)
                 for value in values]
@@ -142,8 +161,7 @@ def _option_entries(before: str) -> list[CompletionEntry] | None:
     for name, (attribute, value_type) in _STYLE_OPTIONS.items():
         if name not in _OPTIONS_BY_KIND[kind] or name in used:
             continue
-        value = getattr(defaults, attribute)
-        formatted = f'"{value}"' if value_type == "string" else str(value)
+        formatted = _style_default(defaults, attribute, value_type)
         detail = next(line for line in _ADVANCED_STYLE_HELP[command].splitlines()
                       if line.startswith(name + "->"))
         entries.append(CompletionEntry(name, f"{name}->{formatted}", "그래프 옵션", "->", detail, formatted))
@@ -154,6 +172,8 @@ def completion_entries(before: str, *, commands: bool = True) -> list[Completion
     """Return context-appropriate entries given source preceding the current word."""
     command = command_name(before) if commands else None
     if command is not None:
+        if _real_domain_slot(before):
+            return [CompletionEntry("Reals", "Reals", COMMAND_HELP["Solve"][1], "value", value="Reals")]
         options = _option_entries(before)
         if options is not None:
             return options
@@ -166,6 +186,10 @@ def completion_entries(before: str, *, commands: bool = True) -> list[Completion
         entries.extend(CompletionEntry(name, *COMMAND_HELP[name], "[", _ADVANCED_STYLE_HELP.get(name, ""))
                        for name in (*COMMAND_ARITIES, *ADVANCED_GRAPH_COMMANDS))
     return entries
+
+
+def _real_domain_slot(before: str) -> bool:
+    return bool(re.fullmatch(r"\s*Solve\s*\[[^,]+,\s*[A-Za-z][A-Za-z0-9_]*\s*,\s*", before))
 
 
 class SyntaxHighlighter(QSyntaxHighlighter):
@@ -268,7 +292,7 @@ class CompletionController(QObject):
             self.dismiss()
             return
         prefix, before, right = self._word()
-        if not prefix and (not self.commands or _option_entries(before) is None):
+        if not prefix and (not self.commands or (_option_entries(before) is None and not _real_domain_slot(before))):
             self.dismiss()
             return
         suffix = _SUFFIX.match(right)[0]
@@ -307,7 +331,8 @@ class CompletionController(QObject):
             return
         name, opening = index.data(_ENTRY_ROLE), index.data(_ENTRY_ROLE + 1)
         prefix, before, right = self._word()
-        if ((not prefix and (opening not in ("->", "value") or _option_entries(before) is None))
+        if ((not prefix and (opening not in ("->", "value")
+                             or (_option_entries(before) is None and not _real_domain_slot(before))))
                 or not name.lower().startswith(prefix.lower())):
             self.dismiss()
             return

@@ -21,7 +21,7 @@ FUNCTION_ALIASES = {
 }
 _CLOSING = {"[": "]", "(": ")", "{": "}"}
 COMMAND_ARITIES = {
-    "Expand": (1,), "Factor": (1, 2), "Solve": (2,), "D": (2,),
+    "Expand": (1,), "Factor": (1, 2), "Solve": (2, 3), "D": (2,),
     "Integrate": (2,), "Plot": (2,), "Plot3D": (3,),
 }
 
@@ -210,6 +210,8 @@ def parse_command(source: str) -> Cell | None:
         return _plot_cell(command, fields)
 
     if command == "Solve":
+        if len(fields) == 3 and fields[2] != "Reals":
+            raise ValueError("Solve는 실수 범위(Reals)만 지원합니다.")
         sides = re.split(r"==|=", fields[0])
         if len(sides) != 2 or not all(side.strip() for side in sides):
             raise ValueError("방정식에는 등식 하나(== 또는 =)를 입력하세요.")

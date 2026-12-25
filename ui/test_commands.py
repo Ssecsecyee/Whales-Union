@@ -30,6 +30,7 @@ class CommandTests(unittest.TestCase):
             ("Factor[t^2-1,t]", Operation.FACTOR, "t^2-1", "t", "0", "1"),
             ("Solve[t^2=1,t]", Operation.SOLVE, "t^2=1", "t", "0", "1"),
             ("Solve[t^2==1,t]", Operation.SOLVE, "t^2=1", "t", "0", "1"),
+            ("Solve[t^2==1,t, Reals ]", Operation.SOLVE, "t^2=1", "t", "0", "1"),
             (" D [ Exp[Sin (t)], t ] ", Operation.DIFFERENTIATE, "exp(sin(t))", "t", "0", "1"),
             ("Integrate[x, x]", Operation.INTEGRATE, "x", "x", "0", "1"),
             ("D[t_1^2,t_1]", Operation.DIFFERENTIATE, "t_1^2", "t_1", "0", "1"),
@@ -110,6 +111,9 @@ class CommandTests(unittest.TestCase):
                 parse_advanced_command(source)
 
     def test_rejects_invalid_command_arguments(self):
+        for domain in ("Complexes", "Integers", "Rationals", "reals", "Reals[1]", "1"):
+            with self.subTest(domain=domain), self.assertRaisesRegex(ValueError, "Reals"):
+                parse_command(f"Solve[x^2==1,x,{domain}]")
         cases = (
             "Expand[]", "Expand[x, y]", "Expand[(x+1]]", "Expand[x] 2", "Expand[x];",
             "D[x]", "D[x,]", "D[x, 1]", "D[x, Sin]", "D[x, Pi]", "D[x, x, 2]",
@@ -156,6 +160,10 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(solve.roots, ["-1", "1"])
         equal = parse_command("Solve[x^2==1,x]").evaluate(engine)
         self.assertEqual(equal.roots, ["-1", "1"])
+        real = parse_command("Solve[x^2==1,x,Reals]").evaluate(engine)
+        self.assertEqual(real, equal)
+        empty = parse_command("Solve[x^2+1==0,x,Reals]").evaluate(engine)
+        self.assertEqual(empty.status, "NO_REAL_ROOTS")
         normalized = engine.execute(Operation.NORMALIZE_CALCULUS, normalize_expression("Sin[π/2]"))
         self.assertEqual(normalized.expression, "1")
         derivative = parse_command("D[Sin[π x],x]").evaluate(engine)
