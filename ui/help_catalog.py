@@ -1,0 +1,136 @@
+"""Offline reference entries for supported notebook input."""
+
+from dataclasses import dataclass
+from unicodedata import normalize
+
+
+@dataclass(frozen=True)
+class CommandHelp:
+    name: str
+    signature: str
+    summary_en: str
+    summary_ko: str
+    example: str
+    aliases: tuple[str, ...] = ()
+
+
+_COMMANDS = (
+    CommandHelp("Expand", "Expand[expr]",
+                "Expand a polynomial and combine like terms.",
+                "다항식을 전개하고 동류항을 정리합니다.",
+                "Expand[(x+1)^2]", ("expand polynomial", "다항식 전개")),
+    CommandHelp("Factor", "Factor[expr] / Factor[expr,x]",
+                "Factor a univariate polynomial of degree at most two over the rationals. The default variable is x.",
+                "유리수 계수의 단변수 2차 이하 다항식을 인수분해합니다. 기본 변수는 x입니다.",
+                "Factor[x^2-1]", ("factorization", "인수분해")),
+    CommandHelp("Solve", "Solve[lhs==rhs,x]",
+                "Find the real roots of a univariate equation of degree at most two. A single = also works.",
+                "한 변수의 2차 이하 방정식에서 실근을 구합니다. 등호 하나(=)도 사용할 수 있습니다.",
+                "Solve[x^2==1,x]", ("equation", "quadratic", "방정식", "이차방정식", "실근")),
+    CommandHelp("D", "D[expr,x]",
+                "Find the first derivative with respect to the specified variable.",
+                "지정한 변수에 대한 1차 도함수를 구합니다.",
+                "D[Sin[x],x]", ("differentiate", "derivative", "미분", "도함수")),
+    CommandHelp("Integrate", "Integrate[expr,x] / Integrate[expr,{x,a,b}]",
+                "Find an antiderivative or compute a supported definite integral on a finite interval.",
+                "원시함수를 구하거나 유한 구간에서 지원하는 정적분을 계산합니다.",
+                "Integrate[Sin[x],{x,0,Pi}]", ("integral", "antiderivative", "적분", "정적분", "부정적분")),
+    CommandHelp("Plot", "Plot[expr,{x,a,b},…] / Plot[{f,g,…},{x,a,b},…]",
+                "Plot one to eight real curves on shared axes. PlotLegends->Automatic adds labels.",
+                "한 좌표축에 실수 곡선을 최대 8개 그립니다. PlotLegends->Automatic으로 범례를 표시합니다.",
+                "Plot[{Sin[x],Cos[x]},{x,0,Pi},PlotLegends->Automatic]",
+                ("line plot", "2D graph", "그래프", "복수 곡선", "범례")),
+    CommandHelp("Plot3D", "Plot3D[expr,{x,a,b},{y,c,d},…]",
+                "Draw a real-valued surface over two finite ranges.",
+                "두 유한 범위에서 실숫값 곡면을 그립니다.",
+                "Plot3D[Sin[x]*Cos[y],{x,-3,3},{y,-3,3}]", ("surface", "3D graph", "곡면", "3차원 그래프")),
+    CommandHelp("ParametricPlot", "ParametricPlot[{fx,fy},{t,a,b},…]",
+                "Draw a plane curve from two coordinate expressions in one parameter.",
+                "하나의 매개변수로 표현한 두 좌표 수식으로 평면 곡선을 그립니다.",
+                "ParametricPlot[{Cos[t],Sin[t]},{t,0,2*Pi}]", ("parametric curve", "매개변수 곡선", "원")),
+    CommandHelp("ParametricPlot3D", "ParametricPlot3D[{fx,fy,fz},{t,a,b},…]",
+                "Draw a spatial curve from three coordinate expressions in one parameter.",
+                "하나의 매개변수로 표현한 세 좌표 수식으로 공간 곡선을 그립니다.",
+                "ParametricPlot3D[{Cos[t],Sin[t],t},{t,0,2*Pi}]",
+                ("parametric curve", "helix", "매개변수 곡선", "나선")),
+    CommandHelp("DensityPlot", "DensityPlot[expr,{x,a,b},{y,c,d},…]",
+                "Show the values of a scalar field as colors on a plane.",
+                "평면에서 스칼라 함수의 값을 색으로 표시합니다.",
+                'DensityPlot[x*y,{x,-1,1},{y,-1,1},ColorMap->"plasma",ColorBar->True]',
+                ("density", "heatmap", "밀도 그래프", "히트맵", "색상표")),
+    CommandHelp("ContourPlot", "ContourPlot[expr,{x,a,b},{y,c,d},…]",
+                "Draw level curves of a scalar field. Use Levels to set the contour count.",
+                "스칼라 함수의 등고선을 그립니다. Levels로 등고선 수를 지정합니다.",
+                "ContourPlot[x^2+y^2,{x,-2,2},{y,-2,2},Levels->8]", ("contour", "level curve", "등고선", "등위선")),
+    CommandHelp("GraphicsRow", "GraphicsRow[{g1,g2,…}] / {g1,g2,…}",
+                "Display two to six graph commands side by side in one output.",
+                "그래프 명령 2~6개의 결과를 한 출력에 나란히 표시합니다.",
+                "GraphicsRow[{Plot[Sin[x],{x,0,Pi}],DensityPlot[x*y,{x,-1,1},{y,-1,1}]}]",
+                ("graph group", "plot row", "그래프 묶음", "그래프 나란히")),
+    CommandHelp("Sin", "Sin[expr]", "Compute the sine of an angle in radians.",
+                "라디안 각도의 사인을 구합니다.", "Sin[Pi/2]", ("sine", "사인", "삼각함수")),
+    CommandHelp("Cos", "Cos[expr]", "Compute the cosine of an angle in radians.",
+                "라디안 각도의 코사인을 구합니다.", "Cos[Pi]", ("cosine", "코사인", "삼각함수")),
+    CommandHelp("Tan", "Tan[expr]", "Compute the tangent of an angle in radians where defined.",
+                "정의역 안에서 라디안 각도의 탄젠트를 구합니다.", "Tan[Pi/4]", ("tangent", "탄젠트", "삼각함수")),
+    CommandHelp("Sqrt", "Sqrt[expr]", "Compute the nonnegative square root on the real domain.",
+                "실수 범위에서 음이 아닌 제곱근을 구합니다.", "Sqrt[9]", ("square root", "제곱근", "근호")),
+    CommandHelp("Exp", "Exp[expr]", "Compute the natural exponential.",
+                "자연지수 함수의 값을 구합니다.", "Exp[0]", ("exponential", "자연지수", "지수함수")),
+    CommandHelp("Log", "Log[expr]", "Compute the natural logarithm of a positive input.",
+                "양수의 자연로그를 구합니다.", "Log[E]", ("ln", "natural logarithm", "자연로그", "로그")),
+    CommandHelp("Abs", "Abs[expr]",
+                "Use absolute value in graphs. In symbolic calculations, use it inside Log.",
+                "그래프에서 절댓값을 사용할 수 있습니다. 기호 계산에서는 Log 안에서 사용합니다.",
+                "Plot[Abs[x],{x,-1,1}]", ("absolute value", "절댓값", "절대값")),
+    CommandHelp("ArcSin", "ArcSin[expr]", "Compute the principal real inverse sine in radians.",
+                "실수 범위에서 역사인의 주값을 라디안으로 구합니다.", "ArcSin[0]", ("asin", "inverse sine", "역사인", "아크사인")),
+    CommandHelp("ArcCos", "ArcCos[expr]", "Compute the principal real inverse cosine in radians.",
+                "실수 범위에서 역코사인의 주값을 라디안으로 구합니다.", "ArcCos[1]", ("acos", "inverse cosine", "역코사인", "아크코사인")),
+    CommandHelp("ArcTan", "ArcTan[expr]", "Compute the principal real inverse tangent in radians.",
+                "실수 범위에서 역탄젠트의 주값을 라디안으로 구합니다.", "ArcTan[0]", ("atan", "inverse tangent", "역탄젠트", "아크탄젠트")),
+    CommandHelp("Assignment", "name = expr",
+                "Evaluate an expression and bind its value to a variable in this notebook session.",
+                "수식을 평가해 현재 노트북 세션의 변수에 값을 저장합니다.",
+                "a=5", ("set", "variable definition", "변수", "변수 정의", "대입")),
+    CommandHelp("Function definition", "f[x_]:=expr / f(x)=expr",
+                "Define a function for this notebook session. Its body is resolved when called.",
+                "현재 노트북 세션에 함수를 정의합니다. 함수 본문은 호출할 때 해석합니다.",
+                "f[x_]:=x^2+1", ("delayed definition", "user function", "함수 정의", "사용자 정의 함수", "지연 정의")),
+    CommandHelp("%", "%",
+                "Use the latest referenceable scalar result. For this example, first evaluate 2+3 in the notebook.",
+                "가장 최근의 참조 가능한 스칼라 결과를 사용합니다. 예제 실행 전에 노트북에서 2+3을 실행하세요.",
+                "%^2", ("previous result", "previous output", "이전 결과", "직전 출력")),
+    CommandHelp("Out", "Out[n]",
+                "Reference a scalar result by execution number. In a new notebook, first evaluate 2+3 for this example.",
+                "실행 번호로 스칼라 결과를 참조합니다. 예제를 실행하려면 새 노트북에서 먼저 2+3을 실행하세요.",
+                "Out[1]^2", ("output history", "execution number", "이전 결과", "실행 번호", "결과 참조")),
+)
+
+
+def _search_text(value: str) -> str:
+    return " ".join(normalize("NFC", value).casefold().split())
+
+
+def search_commands(query: str) -> tuple[CommandHelp, ...]:
+    """Find entries by name, signature, description or alias in either language."""
+    query = _search_text(query)
+    if not query:
+        return _COMMANDS
+    terms = query.split()
+    ranked = []
+    for entry in _COMMANDS:
+        names = tuple(map(_search_text, (entry.name, *entry.aliases)))
+        fields = (*names, *map(_search_text, (entry.signature, entry.summary_en, entry.summary_ko)))
+        if not all(any(term in field for field in fields) for term in terms):
+            continue
+        if query == names[0]:
+            rank = 0
+        elif query in names[1:]:
+            rank = 1
+        elif names[0].startswith(query):
+            rank = 2
+        else:
+            rank = 3
+        ranked.append((rank, entry))
+    return tuple(entry for _, entry in sorted(ranked, key=lambda match: match[0]))
