@@ -1,8 +1,11 @@
 """Developer-only, offline Wolfram signature review (Python 3.10+).
 
+    python tools/wolfram_reference.py --index
     python tools/wolfram_reference.py D --form "D[f,x]" --form "D[f,{x,n}]"
     python tools/wolfram_reference.py D --html local.html
 
+The index groups pending references by URL. Use each row's name with --form
+or --html and join results by URL. Related pages are comparison candidates only.
 Use only authorized UTF-8 inputs. Mark individual usage forms with
 <code class="usage"> or <p class="code">. Only structural data goes to stdout.
 Wolfram terms prohibit scraping. No HTTP client, redirects or resource loading.
@@ -23,10 +26,28 @@ MATH = {
     "Expand", "Factor", "Solve", "D", "Integrate", "Abs", "ArcCos", "ArcSin",
     "ArcTan", "Cos", "Exp", "Log", "Sin", "Sqrt", "Tan",
 }
-OPTIONS = {"PlotStyle", "PlotLegends", "PlotRange", "Axes", "GridLines", "Mesh"}
+# WU help labels and search keywords are distinct from Wolfram symbol names.
+SESSION = {"Set": ["Assignment"], "SetDelayed": ["Function definition"], "Out": ["%", "Out"]}
+OPTIONS = {
+    "PlotStyle", "PlotLegends", "PlotRange", "Axes", "GridLines", "Mesh",
+    "ColorFunction", "Contours", "ContourStyle",
+}
+# Each tuple specifies pages to inspect, without claiming equivalent behavior.
+OPTION_PAGES = {
+    "Axes": ("Axes",),
+    "Grid": ("GridLines",),
+    "PlotLegends": ("PlotLegends",),
+    "LineColor": ("PlotStyle", "Directive"),
+    "LineStyle": ("PlotStyle", "ContourStyle", "Dashing"),
+    "LineWidth": ("PlotStyle", "AbsoluteThickness", "Thickness"),
+    "ColorMap": ("ColorFunction",),
+    "ColorBar": ("PlotLegends", "BarLegend"),
+    "Levels": ("Contours",),
+}
 STYLES = {"Directive", "AbsoluteThickness", "Thickness", "RGBColor", "Dashing"}
 CONSTANTS = {"Blue", "Red", "Black", "Automatic", "None", "All"}
-NAMES = GRAPHS | MATH | OPTIONS | STYLES | CONSTANTS
+COMMANDS = GRAPHS | MATH | {"GraphicsRow"}
+NAMES = COMMANDS | SESSION.keys() | OPTIONS | STYLES | CONSTANTS | {"BarLegend"}
 MAX_BYTES = 2 * 1024 * 1024
 MAX_FORM = 256
 MAX_FORMS = 16
@@ -36,6 +57,24 @@ def reference_url(name):
     if name not in NAMES:
         raise ValueError("unsupported symbol")
     return f"https://reference.wolfram.com/language/ref/{name}.html"
+
+
+def review_index():
+    pages = []
+    for name in sorted(NAMES):
+        labels = [name] if name in COMMANDS else SESSION.get(name, [])
+        options = [key for key, targets in OPTION_PAGES.items() if name in targets]
+        pages.append({
+            "name": name,
+            "url": reference_url(name),
+            "wu_catalog": labels,
+            "wu_options": [key for key in options if key == name],
+            "related_wu_options": [key for key in options if key != name],
+            "reference_status": "pending",
+            "wu_support": "unverified",
+            "mathematica_verified": False,
+        })
+    return pages
 
 
 class UsageParser(HTMLParser):
@@ -146,12 +185,20 @@ def main(argv=None):
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("name", choices=sorted(NAMES))
+    parser.add_argument("name", nargs="?", choices=sorted(NAMES))
     inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("--index", action="store_true", help="list pending reference URLs offline")
     inputs.add_argument("--form", action="append", help="one manually reviewed signature, repeatable")
     inputs.add_argument("--html", type=Path, help="authorized local HTML file")
     parser.add_argument("--version", help="manually verified reference version")
     args = parser.parse_args(argv)
+    if args.index:
+        if args.name or args.version is not None:
+            parser.error("--index takes no symbol or version")
+        print(json.dumps(review_index(), indent=2))
+        return 0
+    if not args.name:
+        parser.error("a Wolfram symbol is required for --html or --form")
     try:
         if args.version and not re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,3}){0,2}", args.version):
             raise ValueError("invalid version")
