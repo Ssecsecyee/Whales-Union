@@ -271,7 +271,7 @@ def sample_plot_spec(spec: PlotSpec) -> PlotData:
             raise ValueError("이 범위에서 그릴 수 있는 연속 표본이 없습니다.")
         return PlotData(axes[0], sampled[0], kind=spec.kind, style=spec.style,
                         axis_names=(names[0], "y", "z"), curves=tuple(sampled),
-                        curve_labels=spec.expressions)
+                        curve_labels=spec.expressions if spec.style.legends == "Automatic" else ())
 
     valid = np.logical_and.reduce([np.isfinite(values) for values in sampled])
     _require_connected(valid)

@@ -45,6 +45,12 @@ class SamplerTests(unittest.TestCase):
         self.assertIs(data.y, data.curves[0])
         self.assertIsNone(data.z)
         self.assertEqual(data.curve_labels, spec.expressions)
+        for option in ("", ",PlotLegends->None"):
+            with self.subTest(option=option):
+                source = "Plot[{Sin[t],Cos[t]},{t,0,Pi}" + option + "]"
+                hidden = sample_plot_spec(parse_advanced_command(source))
+                self.assertEqual(hidden.curve_labels, ())
+                self.assertEqual(len(hidden.curves), 2)
         np.testing.assert_allclose(data.curves[0], np.sin(data.x))
         np.testing.assert_allclose(data.curves[1], np.cos(data.x))
         plain = "Plot[Sin[x],{x,0,Pi}]"
