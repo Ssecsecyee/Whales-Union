@@ -4,14 +4,15 @@ import os
 import sys
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bindings" / "python"))
 from whales_union import Engine, Operation
 
-from notebook import Cell, encode
-from plot import PlotGroup, PlotStyle
+from notebook import Cell, encode, load
+from plot import PlotData, PlotGroup, PlotStyle
 from session import HistoryEntry, NotebookSession
 
 
@@ -419,6 +420,71 @@ class SessionTests(unittest.TestCase):
         self.result("x=3", "3")
         self.result("Out[1]+1", "1 + x^2")
         self.result("x^2", "9")
+
+    def test_saved_function_derivative_and_result_plot_replay(self):
+        cells = [Cell(text=source) for source in (
+            "f[x_]:=x^3", "D[f[x],x]", "Plot[Out[2],{x,-2,2}]", "f[4]",
+        )]
+        cells[0].output = self.session.evaluate(cells[0])
+        self.assertEqual(cells[0].output.status, "OK", cells[0].output.error)
+        cells[1].output = self.session.evaluate(cells[1])
+        self.assertEqual(cells[1].output.status, "OK", cells[1].output.error)
+        self.assertEqual(cells[1].output.expression, "3*x^2")
+        plot = self.session.evaluate(cells[2])
+        self.assertIsInstance(plot, PlotData)
+        self.assertEqual(tuple(plot.x[[0, -1]]), (-2, 2))
+        np.testing.assert_allclose(plot.y, 3*plot.x**2)
+        cells[2].plot_ready = True
+        expected_history = (
+            HistoryEntry("function"), HistoryEntry("math", "3*x^2"), HistoryEntry("plot"),
+        )
+        self.assertEqual(self.session.history, expected_history)
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "derivative-plot.wun"
+            saved = encode(cells)
+            path.write_bytes(saved)
+            reopened = load(path)
+            self.assertEqual(reopened, cells)
+            self.assertFalse(reopened[-1].has_saved_result)
+
+        fresh_session = NotebookSession(self.engine)
+        self.assertEqual(fresh_session.history, ())
+        for session in (fresh_session, self.session):
+            with self.subTest(session=session):
+                session.reset()
+                restored = [session.evaluate(cell) for cell in reopened if cell.has_saved_result]
+                self.assertEqual(restored[:2], [cell.output for cell in cells[:2]])
+                np.testing.assert_array_equal(restored[2].x, plot.x)
+                np.testing.assert_array_equal(restored[2].y, plot.y)
+                self.assertEqual(session.history, expected_history)
+                self.assertEqual(encode(reopened), saved)
+                self.assertEqual(session.evaluate(reopened[-1]).expression, "64")
+
+    def test_failed_reference_chain_is_explicit_and_session_local(self):
+        self.result("f[x_]:=x^3", "x^3")
+        self.result("D[f[x],x]", "3*x^2")
+        isolated = NotebookSession(self.engine)
+        for source in ("D[f[x],x]", "Plot[Out[2],{x,-2,2}]"):
+            with self.subTest(source=source):
+                failure = isolated.evaluate(Cell(text=source))
+                self.assertEqual(failure.status, "INVALID_REQUEST")
+                self.assertTrue(failure.error)
+        self.assertEqual(isolated.history, (HistoryEntry("error"), HistoryEntry("error")))
+        # The failed differentiation occupies precisely the attempted Out[2].
+        isolated.reset()
+        isolated.evaluate(Cell(text="f[x_]:=x^3"))
+        failure = isolated.evaluate(Cell(text="D[f[x,x],x]"))
+        self.assertEqual(failure.status, "INVALID_REQUEST")
+        self.assertTrue(failure.error)
+        failure = isolated.evaluate(Cell(text="Plot[Out[2],{x,-2,2}]"))
+        self.assertEqual(failure.status, "INVALID_REQUEST")
+        self.assertTrue(failure.error)
+        self.assertEqual(isolated.history, (
+            HistoryEntry("function"), HistoryEntry("error"), HistoryEntry("error"),
+        ))
+        self.assertEqual(isolated.evaluate(Cell(text="f[4]")).expression, "64")
+        self.result("Out[2]", "3*x^2")
 
     def test_failed_definitions_leave_previous_value_and_function(self):
         self.result("a=5", "5")
