@@ -230,3 +230,19 @@ WU-00이 동일 입력과 조작을 재현하는 기준을 관리한다. WU-07�
 공식 기준은 [GraphicsRow](https://reference.wolfram.com/language/ref/GraphicsRow.html), [Show](https://reference.wolfram.com/language/ref/Show.html), [Rotate, Pan and Zoom 3D Graphics](https://reference.wolfram.com/language/workflow/RotatePanAndZoom3DGraphics.html)를 사용한다.
 
 Whales Union `80818f1`에서 `f[x_]:=x^3` → `D[f[x],x]` → `Plot[Out[2],{x,-2,2}]`를 실행했다. 그래프 표본이 (3x^2)와 일치했고 저장·재열기 뒤에도 복원됐다. 탄젠트 특이점은 간격으로 나타났고 `Show` 입력은 미지원으로 반환됐다. Mathematica 실앱 대조 결과는 별도 실행 후 기록한다.
+
+## 10. 첫 공개판 문법 호환 조사와 후속 업데이트 분류
+
+v0.3.0 배포 후보를 확정하기 전에 오프라인 도움말에 공개한 명령을 조사한다. 먼저 `Plot`, `Plot3D`, `ParametricPlot3D`, `DensityPlot`의 자주 쓰는 옵션을 보고, `Solve`, `D`, `Integrate` 및 함수 정의·이전 결과 참조로 확대한다.
+
+1. 공식 문서의 호출 형식과 옵션 값, 사용자 제보의 재현 수식을 수집한다. 원문 입력, 출처·버전, 실제 출력, 기존 WU 문법 및 저장 문서 영향, 검증 환경을 명령별로 기록한다. Mathematica 실앱에서 검증한 결과와 문서만 확인한 사례를 구분한다.
+2. Mathematica 원문을 수정 없이 입력해 기본 호출, 인수 형태, 옵션의 의미, 결과·정의역, 저장·재열기를 시험한다. 결과는 **그대로 동작**, **대체 문법 필요**, **의미 차이**, **미지원**, **실앱 확인 대기**로 기록한다. WU-07은 명령과 옵션, WU-05는 도움말·화면, WU-08은 저장·세션, WU-04는 결과 회귀를 검증한다.
+3. 아래 기준에 따라 분류하고 PM이 첫 공개판 범위를 확정한다. 통과한 Mathematica 문법을 영어·한국어 도움말과 새 예제의 기본으로 쓰고, 기존 WU 옵션으로 저장된 문서는 계속 열고 실행할 수 있게 한다. 대체 문법과 제한은 각 명령 도움말에서 볼 수 있게 한다.
+
+| 분류 | 판정 기준과 조사 예시 |
+|---|---|
+| 첫 공개판 우선 검증·수정 | 현재 공개 기능에서 입력이 실패하거나 결과 의미가 다를 때. 예를 들어 원통 나선의 기본 호출, 지원 중인 색·두께를 표현하는 `PlotStyle -> Directive[Blue, AbsoluteThickness[3]]` 호환, `PlotLegends->None`의 표시 결과. 개선 후 공식형 예제와 기존 WU 문서를 함께 검증한다. |
+| 첫 공개 이후 업데이트 후보 | 새 입력 형식, 그래픽 객체 또는 렌더링 기능이 필요한 경우. 예를 들어 두 매개변수를 받는 `ParametricPlot3D` 곡면, `Show`를 통한 3D 겹쳐 그리기, 스플라인, 고급 스타일·축 설정. 조사 단계에서 필요한 결과 모델·의존성·대표 과업을 기록하고 릴리스 번호는 별도로 확정한다. |
+| v1.0 이후 확정 범위 | 외적과 외적을 이용한 넓이, 벡터장, 복소수. 기존 [제품 범위](architecture.md#제품-목표)를 따른다. |
+
+배포 전 산출물은 지원 명령·옵션별 대조 결과, 출시 전 수정 목록, 후속 후보별 사례와 선행 작업, 검증한 도움말 예제다. 미확인 동작은 호환으로 판정하지 않는다. 그래프 조작의 상세 재현 절차는 [9절](#9-mathematica-그래프-차이-조사와-개선-계획)을 따른다. [ParametricPlot3D](https://reference.wolfram.com/language/ref/ParametricPlot3D.html), [PlotStyle](https://reference.wolfram.com/language/ref/PlotStyle.html), [PlotLegends](https://reference.wolfram.com/language/ref/PlotLegends.html)

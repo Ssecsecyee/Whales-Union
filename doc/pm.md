@@ -125,6 +125,8 @@ P1부터 남은 범위를 위 순서로 진행한다. Windows 오프라인 검�
 | P5 · 최적화 | 다음 착수. 양쪽에서 지원하는 동일 과제로 정확도·정의역을 먼저 비교하고, 같은 환경에서 연산 시간·메모리·렌더링·UI 반응성 측정 |
 | P6 · 배포 | Windows x64 패키징 및 별도 환경에서 오프라인 인수 검증 |
 
+배포 후보 확정 전에 [Mathematica 문법 호환 조사](ui-reference.md#10-첫-공개판-문법-호환-조사와-후속-업데이트-분류)를 진행한다. 지원 명령·옵션의 출시 전 수정 목록과 배포 후 후보의 범위·선행 조건을 확정한다.
+
 P4의 첫 인수 과제인 함수 정의 → 다른 셀에서 미분 → 결과를 참조해 그래프 생성 → 저장·재열기는 Windows 실제 DLL로 통과했다. SymEngine은 현재 C++ 계산 경로를 담당한다. 로컬 SymPy로 실수·양수 가정별 제곱근과 실수·복소수 해집합을 교차 확인했다. Mathics3 로컬 실행은 후속 비교 조사 후보이며, 비교의 재현 절차는 D7-04에서 관리한다. [Mathics3 Core](https://github.com/Mathics3/mathics-core), [SymPy 가정 처리](https://docs.sympy.org/latest/guides/assumptions.html), [SymPy 해집합](https://docs.sympy.org/latest/modules/solvers/solveset.html)
 
 ## 대수 연산 성능 기준선
