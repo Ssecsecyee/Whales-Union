@@ -131,6 +131,7 @@ class NotebookTests(unittest.TestCase):
                         ("ENGINE_ERROR", "Invalid real domain: -1 > 0", "WU-E202"),
                         ("ENGINE_ERROR", "Polynomial degree greater than two is unsupported", "WU-E204"),
                         ("ENGINE_ERROR", "Unsupported integration rule for: f", "WU-E205"),
+                        ("ENGINE_ERROR", "abs is supported only as the argument of log", "WU-E205"),
                         ("INTERNAL_ERROR", "internal exception", "WU-E300")):
                     key, message = cell_diagnostic(status, reason)
                     self.assertEqual(key, expected)
@@ -143,6 +144,23 @@ class NotebookTests(unittest.TestCase):
             self.assertIn("<b>internal</b>", QApplication.clipboard().text())
         finally:
             set_language(before)
+
+    def test_compatibility_diagnostics_are_visible_after_evaluation(self):
+        window = self.window
+        window.reset_document([Cell(text=source) for source in (
+            "7", "Plot[x,{x,0,1}]", "%", "Out[1]", "Solve[x^2+1==0,x,Reals]",
+            "Solve[x^2+1==0,x,Complexes]", "Plot[x,{x,0,1},PlotStyle->Pink]",
+        )])
+        window.run_all()
+        self.wait_for_engine()
+        _, plot, previous, scalar, no_roots, unsupported, style = window.cells
+        self.assertTrue(plot.cell.plot_ready)
+        self.assertIn("WU-E102", previous.findChild(QLabel, "error").text())
+        self.assertEqual(scalar.cell.output.expression, "7")
+        self.assertEqual(no_roots.cell.output.status, "NO_REAL_ROOTS")
+        for cell in (unsupported, style):
+            self.assertIn("WU-E103", cell.findChild(QLabel, "error").text())
+            self.assertEqual(cell.cell.output.status, "INVALID_REQUEST")
 
     def test_command_help_f1_then_search_insert_and_run(self):
         try:

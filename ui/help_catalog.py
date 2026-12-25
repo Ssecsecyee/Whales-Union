@@ -100,12 +100,12 @@ _COMMANDS = (
                 "현재 노트북 세션에 함수를 정의합니다. 함수 본문은 호출할 때 해석합니다.",
                 "f[x_]:=x^2+1", ("delayed definition", "user function", "함수 정의", "사용자 정의 함수", "지연 정의")),
     CommandHelp("%", "%",
-                "Use the latest referenceable scalar result. For this example, first evaluate 2+3 in the notebook.",
-                "가장 최근의 참조 가능한 스칼라 결과를 사용합니다. 예제 실행 전에 노트북에서 2+3을 실행하세요.",
+                "Use the immediately preceding evaluation (Out[-1]). A graph or error cannot be used as a scalar. Run 2+3 first.",
+                "바로 직전 실행 결과(Out[-1])를 참조합니다. 그래프나 오류를 건너뛰지 않습니다. 예제 직전에 2+3을 실행하세요.",
                 "%^2", ("previous result", "previous output", "이전 결과", "직전 출력")),
     CommandHelp("Out", "Out[n]",
-                "Reference a scalar result by execution number. In a new notebook, first evaluate 2+3 for this example.",
-                "실행 번호로 스칼라 결과를 참조합니다. 예제를 실행하려면 새 노트북에서 먼저 2+3을 실행하세요.",
+                "Use a scalar by execution number, or count back with Out[-n]. In a fresh notebook run 2+3 first.",
+                "실행 번호로 스칼라를 참조합니다. Out[-n]은 직전부터 n번째 실행입니다. 새 노트북에서 먼저 2+3을 실행하세요.",
                 "Out[1]^2", ("output history", "execution number", "이전 결과", "실행 번호", "결과 참조")),
 )
 
