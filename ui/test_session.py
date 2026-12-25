@@ -113,7 +113,8 @@ class SessionTests(unittest.TestCase):
         reciprocal = self.result("1/t", "t^(-1)", operation=Operation.NORMALIZE_CALCULUS.name)
         self.assertEqual(reciprocal.conditions, ["t != 0"])
         self.assertIsNone(self.session.history[-1].expression)
-        self.result("%", "1")
+        self.assertEqual(self.evaluate("%").status, "INVALID_REQUEST")
+        self.result("Out[7]", "1")
         self.result("Sin[t]", "sin(t)", operation=Operation.NORMALIZE_CALCULUS.name)
 
     def test_pi_tokens_and_implicit_products_preserve_exact_semantics(self):
@@ -157,7 +158,8 @@ class SessionTests(unittest.TestCase):
                 output = self.evaluate(source)
                 self.assertNotEqual(output.status, "OK")
                 self.assertEqual(self.session.history[-1], HistoryEntry("error"))
-        self.result("%", "7")
+        self.assertEqual(self.evaluate("%").status, "INVALID_REQUEST")
+        self.result("Out[1]", "7")
         self.assertNotEqual(self.evaluate("Sin[π/2]", operation=Operation.EXPAND.name).status, "OK")
 
     def test_graphs_normalize_products_and_pi_without_losing_scope(self):
@@ -244,7 +246,7 @@ class SessionTests(unittest.TestCase):
         self.result("a=2", "2")
         self.result("f(t)=a*t", "2*t")
         plots = ('{Plot[f[u],{u,0,Out[1]}],'
-                 'Plot[{f[v],v^2},{v,0,%},Axes->False],'
+                 'Plot[{f[v],v^2},{v,0,Out[1]},Axes->False],'
                  'ParametricPlot3D[{Cos[t],Sin[t],f[t]},{t,0,a}]}')
         for source in (plots, f"GraphicsRow[{plots}]"):
             with self.subTest(source=source):
@@ -264,7 +266,8 @@ class SessionTests(unittest.TestCase):
                 self.assertEqual(self.session.history, (*history, HistoryEntry("plot")))
                 self.assertEqual(encode([cell]), before)
         self.assertEqual(self.evaluate("Out[3]").status, "INVALID_REQUEST")
-        self.result("%", "2")
+        self.assertEqual(self.evaluate("%").status, "INVALID_REQUEST")
+        self.result("Out[1]", "2")
 
     def test_graph_group_error_is_atomic_and_identifies_invalid_graph(self):
         self.result("a=2", "2")
@@ -286,7 +289,8 @@ class SessionTests(unittest.TestCase):
                 self.assertEqual(output.status, "INVALID_REQUEST", output.error)
                 self.assertIn(diagnostic, output.error)
                 self.assertEqual(self.session.history, (*history, HistoryEntry("error")))
-        self.result("%", "2")
+        self.assertEqual(self.evaluate("%").status, "INVALID_REQUEST")
+        self.result("Out[1]", "2")
         self.result("f[3]", "6")
 
     def test_parametric_plot_local_axis_and_literal_options(self):
@@ -328,7 +332,8 @@ class SessionTests(unittest.TestCase):
         np.testing.assert_allclose(graph.y, (parameter + 2)**2)
         np.testing.assert_allclose(graph.z, np.cos(parameter))
         self.assertEqual(self.session.history[-1], HistoryEntry("plot"))
-        self.result("%", "4")
+        self.assertEqual(self.evaluate("%").status, "INVALID_REQUEST")
+        self.result("Out[1]", "4")
         self.assertNotEqual(self.evaluate("Out[4]").status, "OK")
 
     def test_density_and_contour_axes_bounds_functions_and_options(self):
@@ -403,7 +408,7 @@ class SessionTests(unittest.TestCase):
         self.result("f(x)=x+1", "1 + x")
         self.evaluate("Plot[f[x],{x,0,1}]")
         self.assertNotEqual(self.evaluate("f[1,2]").status, "OK")
-        self.result("%+1", "26")
+        self.result("Out[2]+1", "26")
         self.result("a=100", "100")
         self.result("Out[2]", "25")
         self.assertEqual(self.session.history[:6], (
@@ -414,6 +419,65 @@ class SessionTests(unittest.TestCase):
         for index in (0, 3, 4, 5, 999):
             with self.subTest(index=index):
                 self.assertNotEqual(self.evaluate(f"Out[{index}]").status, "OK")
+
+    def test_previous_output_never_skips_an_unusable_attempt(self):
+        for source, reason in (
+            ("Plot[x,{x,0,1}]", "그래프"),
+            ("{Plot[x,{x,0,1}],Plot[2x,{x,0,1}]}", "그래프"),
+            ("f[x_]:=x+1", "함수 정의"),
+            ("1/0", "실패"),
+            ("Sqrt[t]", "조건"),
+            ("Solve[x^2=1,x]", "해집합"),
+            ("Solve[x^2=-1,x]", "해집합"),
+        ):
+            with self.subTest(source=source):
+                self.session.reset()
+                self.result("a=5", "5")
+                self.evaluate(source)
+                self.assertIsNone(self.evaluate("note", kind="text"))
+                for reference in ("%", "Out[-2]", "Out[2]"):
+                    failure = self.evaluate(reference)
+                    self.assertEqual(failure.status, "INVALID_REQUEST")
+                    self.assertIn(reason, failure.error)
+                    self.assertEqual(self.session.history[-1], HistoryEntry("error"))
+                self.assertIn("실패", self.evaluate("%").error)
+                self.result("Out[1]", "5")
+                self.result("%+1", "6")
+
+    def test_relative_indices_count_attempts_before_the_current_cell(self):
+        self.result("a=5", "5")
+        self.result("a=7", "7")
+        self.result("Out[-2]+Out[-1]+%", "19")
+        self.result("Out[-3]", "5")
+        self.result("a=Out[-2]", "19")
+        self.assertEqual(self.evaluate("a=Out[-6]").status, "INVALID_REQUEST")
+        self.assertEqual(self.evaluate("Out[-1]").status, "INVALID_REQUEST")
+        self.result("a", "19")
+        for invalid in ("Out[0]", "Out[-0]", "Out[-999]", "Out[-1.0]", "Out[-1+2]",
+                        "Out[--1]", "Out[+1]", "Out[-1234567890123]", "Out(-1)"):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(self.evaluate(invalid).status, "INVALID_REQUEST")
+        self.session.reset()
+        self.assertEqual(self.evaluate("Out[-1]").status, "INVALID_REQUEST")
+        self.result("5", "5")
+        self.result("Out[-1]", "5")
+
+    def test_relative_replay_preserves_failed_attempts_and_scalar_snapshots(self):
+        inputs = [Cell(text=source) for source in (
+            "a=2", "a^2", "a=1/0", "%", "a+Out[-3]", "Plot[Out[-1]*x,{x,0,1}]", "%",
+        )]
+        for _ in range(2):
+            self.session.reset()
+            results = [self.session.evaluate(cell) for cell in inputs]
+            self.assertEqual(results[3].status, "INVALID_REQUEST")
+            self.assertEqual(results[4].expression, "6")
+            np.testing.assert_allclose(results[5].y, 6*results[5].x)
+            self.assertEqual(results[6].status, "INVALID_REQUEST")
+            self.assertEqual(self.session.history, (
+                HistoryEntry("math", "2"), HistoryEntry("math", "4"),
+                HistoryEntry("error"), HistoryEntry("error"), HistoryEntry("math", "6"),
+                HistoryEntry("plot"), HistoryEntry("error"),
+            ))
 
     def test_history_preserves_symbolic_snapshot(self):
         self.result("x^2", "x^2")

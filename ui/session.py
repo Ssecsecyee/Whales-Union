@@ -9,7 +9,8 @@ The SOLVE operation retains equation syntax rather than defining names.
 Only explicit scalar results without domain conditions or roots can be
 referenced. Their expressions are snapshots, as are variable values.
 Out[n] indexes all non-text evaluation attempts (including failures, plots
-and function definitions); % refers to the latest referenceable result.
+and function definitions). Out[-n] counts back n attempts. % is Out[-1].
+Non-scalar entries are never skipped when resolving a reference.
 The default operation preserves polynomial stepwise expansion and uses the
 exact real normalizer for supported elementary functions and real expressions.
 The pi symbol and permitted implicit products are normalized token by token.
@@ -126,16 +127,20 @@ class NotebookSession:
     def history(self) -> tuple[HistoryEntry, ...]:
         return tuple(self._history)
 
-    def _previous(self, index: int | None = None) -> str:
-        if index is None:
-            for entry in reversed(self._history):
-                if entry.expression is not None:
-                    return entry.expression
-        elif 1 <= index <= len(self._history):
-            value = self._history[index - 1].expression
-            if value is not None:
-                return value
-        raise ValueError("참조할 수 있는 이전 수식 결과가 없습니다.")
+    def _previous(self, index: int = -1) -> str:
+        position = len(self._history) + index if index < 0 else index - 1
+        if not 0 <= position < len(self._history):
+            raise ValueError("해당 실행 번호의 결과가 없습니다.")
+        entry = self._history[position]
+        if entry.expression is not None:
+            return entry.expression
+        if entry.kind == "plot":
+            raise ValueError("그래프는 스칼라 수식으로 참조할 수 없습니다.")
+        if entry.kind == "function":
+            raise ValueError("함수 정의는 스칼라 수식으로 참조할 수 없습니다.")
+        if entry.kind == "error":
+            raise ValueError("실패한 실행의 결과는 참조할 수 없습니다.")
+        raise ValueError("조건이나 해집합이 있는 결과는 스칼라 수식으로 참조할 수 없습니다.")
 
     def _expand(
         self, source: str, scope: dict[str, str] | None = None,
@@ -175,8 +180,8 @@ class NotebookSession:
                 end = _group_end(tokens, index + 1)
                 arguments = _arguments(source[matches[index + 1].start():matches[end].end()])
                 if token == "Out":
-                    if len(arguments) != 1 or not re.fullmatch(r"[0-9]{1,12}", arguments[0]):
-                        raise ValueError("Out[n]에는 양의 실행 번호를 입력하세요.")
+                    if len(arguments) != 1 or not re.fullmatch(r"-?[0-9]{1,12}", arguments[0]):
+                        raise ValueError("Out[n]에는 0이 아닌 정수 실행 번호를 입력하세요.")
                     if next_token != "[":
                         raise ValueError("이전 결과 참조는 Out[n] 형식입니다.")
                     piece = f"({self._previous(int(arguments[0]))})"
