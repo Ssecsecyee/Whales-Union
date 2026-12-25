@@ -66,15 +66,23 @@ class CatalogTests(unittest.TestCase):
                 self.assertEqual(entry.signature, f"{entry.name}[{signature}]")
                 examples = [line.split(" (", 1)[0] for line in entry.details.splitlines()[1:]]
                 self.assertEqual({example.split("->")[0] for example in examples}, _OPTIONS_BY_KIND[kind])
-                spec = parse_advanced_command(f"{entry.name}[{arguments},{','.join(examples)}]")
-                self.assertEqual(spec.kind, kind)
-                self.assertEqual(spec.style, PlotStyle())
+                for example in examples:
+                    spec = parse_advanced_command(f"{entry.name}[{arguments},{example}]")
+                    self.assertEqual(spec.kind, kind)
+                    self.assertEqual(spec.style, PlotStyle())
                 for option, choices in (("ColorMap", COLOR_MAPS), ("LineColor", LINE_COLORS),
                                         ("LineStyle", LINE_STYLES)):
                     if option in _OPTIONS_BY_KIND[kind]:
                         self.assertIn(", ".join(choices), entry.details)
 
     def test_style_option_candidates_are_contextual(self):
+        styles = completion_entries("Plot[x,{x,0,1},PlotStyle->")
+        self.assertEqual({entry.name for entry in styles},
+                         {name.capitalize() for name in LINE_COLORS} | {"Directive[Blue,AbsoluteThickness[3]]"})
+        for entry in styles:
+            parse_advanced_command(f"Plot[x,{{x,0,1}},PlotStyle->{entry.value}]")
+        self.assertNotIn("PlotStyle", {entry.name for entry in completion_entries('Plot[x,{x,0,1},LineColor->"red",')})
+        self.assertNotIn("PlotStyle", {entry.name for entry in completion_entries("Plot3D[x*y,{x,0,1},{y,0,1},")})
         entries = completion_entries("Plot[x,{x,0,1},")
         self.assertEqual({entry.name for entry in entries}, _OPTIONS_BY_KIND["plot2d"])
         self.assertEqual({entry.name for entry in completion_entries("Plot[x,{x,0,1},Axes->False,")},

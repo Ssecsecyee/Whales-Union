@@ -18,6 +18,47 @@ from plot import PlotSpec, PlotStyle, sample_plot_spec
 
 
 class AdvancedCommandTests(unittest.TestCase):
+    def test_curve_style_aliases_and_native_style_round_trip(self):
+        for fields in ("Plot[x,{x,0,1}", "ParametricPlot[{t,t^2},{t,0,1}",
+                       "ParametricPlot3D[{Cos[t],Sin[t],t/(2*Pi)},{t,0,10*Pi}"):
+            with self.subTest(fields=fields):
+                blue = parse_advanced_command(fields + ",PlotStyle->Blue]")
+                self.assertEqual(blue.style, PlotStyle(line_color="blue"))
+                spec = parse_advanced_command(fields + ",PlotStyle->Directive[Blue,AbsoluteThickness[3]]]")
+                legacy = parse_advanced_command(fields + ',LineColor->"blue",LineWidth->3]')
+                self.assertEqual(spec, legacy)
+                self.assertEqual(PlotSpec.from_dict(json.loads(json.dumps(spec.to_dict()))), legacy)
+                data = sample_plot_spec(spec)
+                self.assertEqual(data.style, PlotStyle(line_color="blue", line_width=3))
+                if spec.kind == "parametric3d":
+                    self.assertAlmostEqual(data.z[-1], 5)
+                    np.testing.assert_allclose(data.x**2 + data.y**2, 1)
+
+        for color in ("Blue", "Orange", "Green", "Red", "Purple", "Gray"):
+            spec = parse_advanced_command(f"Plot[x,{{x,0,1}},PlotStyle->Directive[ {color}, AbsoluteThickness[ .5 ] ]]")
+            self.assertEqual(spec.style, PlotStyle(line_color=color.lower(), line_width=.5))
+        mixed = parse_advanced_command('Plot[x,{x,0,1},LineWidth->4,PlotStyle->Red,LineStyle->"dashed"]')
+        self.assertEqual(mixed.style, PlotStyle(line_color="red", line_width=4, line_style="dashed"))
+
+    def test_curve_style_rejects_untrusted_or_conflicting_directives(self):
+        for option in ('"Blue"', "blue", "Pink", "RGBColor[0,0,1]", "Directive[Blue,Red]",
+                       "Directive[Red,AbsoluteThickness[1+2]]", "Directive[Red,AbsoluteThickness[NaN]]",
+                       "Directive[Red,AbsoluteThickness[.49]]", "Directive[Red,AbsoluteThickness[4.01]]",
+                       "Directive[Red,AbsoluteThickness[1e0]]", "Directive[Red,AbsoluteThickness[True]]",
+                       "Directive[Red,AbsoluteThickness[3],Black]", "Directive[Blue,AbsoluteThickness[3]];1",
+                       "Directive[Blue,AbsoluteThickness[__import__('os')]]", 'Blue,LineColor->"red"',
+                       "Blue,PlotStyle->Red",
+                       "Directive[Blue,AbsoluteThickness[3]],LineWidth->2",
+                       "Blue,LineWidth->1,PlotStyle->Blue"):
+            with self.subTest(option=option), self.assertRaises(ValueError):
+                parse_advanced_command(f"Plot[x,{{x,0,1}},PlotStyle->{option}]")
+        with self.assertRaises(ValueError):
+            parse_advanced_command("Plot3D[x*y,{x,0,1},{y,0,1},PlotStyle->Blue]")
+        for option in ('LineColor->"red",PlotStyle->Blue',
+                       "LineWidth->2,PlotStyle->Directive[Blue,AbsoluteThickness[3]]"):
+            with self.subTest(option=option), self.assertRaises(ValueError):
+                parse_advanced_command(f"Plot[x,{{x,0,1}},{option}]")
+
     def test_parametric_commands_and_source_contract(self):
         circle = parse_advanced_command(" ParametricPlot [{ Cos[u], Sin[u] }, {u,0,2*Pi}] ")
         self.assertEqual(circle.kind, "parametric2d")

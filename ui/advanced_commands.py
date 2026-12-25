@@ -7,7 +7,8 @@ import re
 import numpy as np
 
 from commands import _arguments, _expression, _plot_bound, _range, command_name
-from plot import LEGEND_VALUES, MAX_CURVES, MAX_GROUP_PLOTS, PlotSpec, PlotStyle, _CONSTANTS, _expression_tree, _value
+from plot import (LEGEND_VALUES, LINE_COLORS, MAX_CURVES, MAX_GROUP_PLOTS, PlotSpec, PlotStyle,
+                  _CONSTANTS, _expression_tree, _value)
 
 
 ADVANCED_GRAPH_COMMANDS = {
@@ -24,6 +25,7 @@ _STYLE_OPTIONS = {
     "LineColor": ("line_color", "string"),
     "LineStyle": ("line_style", "string"),
     "LineWidth": ("line_width", "decimal"),
+    "PlotStyle": ("line_color", "directive"),
     "Axes": ("axes", "boolean"),
     "Grid": ("grid", "boolean"),
     "ColorBar": ("colorbar", "boolean"),
@@ -31,7 +33,7 @@ _STYLE_OPTIONS = {
     "PlotLegends": ("legends", "legend"),
 }
 _COMMON_OPTIONS = {"Axes", "Grid"}
-_CURVE_OPTIONS = _COMMON_OPTIONS | {"LineColor", "LineStyle", "LineWidth"}
+_CURVE_OPTIONS = _COMMON_OPTIONS | {"LineColor", "LineStyle", "LineWidth", "PlotStyle"}
 _FIELD_OPTIONS = _COMMON_OPTIONS | {"ColorMap", "ColorBar"}
 _OPTIONS_BY_KIND = {
     "plot2d": _CURVE_OPTIONS | {"PlotLegends"},
@@ -45,6 +47,9 @@ _OPTION = re.compile(r"([A-Za-z]+)\s*->\s*(.+)", re.DOTALL)
 _QUOTED = re.compile(r'"([A-Za-z]+)"')
 _DECIMAL = re.compile(r"(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)")
 _INTEGER = re.compile(r"[0-9]+")
+PLOT_COLORS = {color.capitalize(): color for color in LINE_COLORS}
+_DIRECTIVE = re.compile(r"Directive\s*(\[.*\])", re.DOTALL)
+_THICKNESS = re.compile(r"AbsoluteThickness\s*\[\s*([^\[\]]+)\s*\]")
 
 
 def _option_value(name: str, value: str, kind: str):
@@ -67,6 +72,23 @@ def _option_value(name: str, value: str, kind: str):
     raise ValueError(f"{name} 옵션의 값 형식을 확인하세요.")
 
 
+def _curve_style(value: str) -> dict:
+    """Translate only named colors and literal point widths into native style fields."""
+    value = value.strip()
+    if value in PLOT_COLORS:
+        return {"line_color": PLOT_COLORS[value]}
+    directive = _DIRECTIVE.fullmatch(value)
+    if directive:
+        parts = _arguments(directive[1])
+        if len(parts) == 2:
+            color, width = parts
+            thickness = _THICKNESS.fullmatch(width)
+            if color in PLOT_COLORS and thickness:
+                return {"line_color": PLOT_COLORS[color],
+                        "line_width": _option_value("AbsoluteThickness", thickness[1], "decimal")}
+    raise ValueError("PlotStyle에는 지원 색상 또는 Directive[Blue,AbsoluteThickness[3]] 형식을 입력하세요.")
+
+
 def _plot_style(fields: list[str], plot_kind: str) -> PlotStyle:
     options = {}
     for field in fields:
@@ -77,9 +99,11 @@ def _plot_style(fields: list[str], plot_kind: str) -> PlotStyle:
         if name not in _OPTIONS_BY_KIND[plot_kind]:
             raise ValueError(f"이 그래프에 사용할 수 없는 옵션입니다 ({name}).")
         attribute, kind = _STYLE_OPTIONS[name]
-        if attribute in options:
+        updates = (_curve_style(value) if kind == "directive" else
+                   {attribute: _option_value(name, value, kind)})
+        if options.keys() & updates.keys():
             raise ValueError(f"그래프 옵션이 중복되었습니다 ({name}).")
-        options[attribute] = _option_value(name, value, kind)
+        options.update(updates)
     return PlotStyle(**options)
 
 
