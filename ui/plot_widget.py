@@ -5,6 +5,8 @@ import matplotlib
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
 from matplotlib.figure import Figure
 import numpy as np
+from locale_ui import tr
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction, QPalette
 from PySide6.QtWidgets import QFrame, QGridLayout, QMenu, QSizePolicy, QVBoxLayout, QWidget
@@ -49,7 +51,7 @@ class PlotResizeHandle(QFrame):
         self.canvas = canvas
         self.setFixedHeight(5)
         self.setCursor(Qt.CursorShape.SizeVerCursor)
-        self.setToolTip("드래그하여 그래프 높이 조절")
+        self.setToolTip(tr("드래그하여 그래프 높이 조절"))
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -76,9 +78,9 @@ class PlotWidget(QWidget):
         self.canvas.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.canvas.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         self.canvas.setAccessibleName({
-            "plot2d": "2D 함수 그래프", "plot3d": "3D 함수 그래프",
-            "parametric2d": "2D 매개변수 곡선", "parametric3d": "3D 매개변수 곡선",
-            "density": "밀도 그래프", "contour": "등고선 그래프",
+            "plot2d": tr("2D 함수 그래프"), "plot3d": tr("3D 함수 그래프"),
+            "parametric2d": tr("2D 매개변수 곡선"), "parametric3d": tr("3D 매개변수 곡선"),
+            "density": tr("밀도 그래프"), "contour": tr("등고선 그래프"),
         }[kind])
         self.canvas.setMinimumHeight(360 if spatial else 300)
         self.axes = self.figure.add_subplot(projection="3d" if spatial else None)
@@ -144,9 +146,9 @@ class PlotWidget(QWidget):
         self.toolbar.push_current()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        hint = "우클릭 또는 Shift+F10으로 그래프 도구 열기"
+        hint = tr("우클릭 또는 Shift+F10으로 그래프 도구 열기")
         if spatial:
-            hint = "왼쪽 드래그로 회전 · 오른쪽 드래그로 확대 · " + hint
+            hint = tr("왼쪽 드래그로 회전 · 오른쪽 드래그로 확대 · ") + hint
         self.canvas.setToolTip(hint)
         self.canvas.setAccessibleDescription(hint)
         menu_action = QAction(self.canvas)
@@ -161,9 +163,9 @@ class PlotWidget(QWidget):
     def show_plot_menu(self, position):
         menu = QMenu(self)
         captions = {
-            "Home": "보기 초기화", "Back": "이전 보기", "Forward": "다음 보기",
-            "Pan": "이동", "Zoom": "영역 확대", "Subplots": "그래프 여백",
-            "Customize": "축·곡선 설정", "Save": "이미지 저장…",
+            "Home": tr("보기 초기화"), "Back": tr("이전 보기"), "Forward": tr("다음 보기"),
+            "Pan": tr("이동"), "Zoom": tr("영역 확대"), "Subplots": tr("그래프 여백"),
+            "Customize": tr("축·곡선 설정"), "Save": tr("이미지 저장…"),
         }
         for action in self.toolbar.actions():
             caption = captions.get(action.text())
@@ -175,8 +177,8 @@ class PlotWidget(QWidget):
             item.setEnabled(action.isEnabled())
             item.triggered.connect(action.trigger)
             menu.addAction(item)
-        size_menu = menu.addMenu("그래프 크기")
-        for title, height in (("작게", 240), ("보통", 360), ("크게", 520)):
+        size_menu = menu.addMenu(tr("그래프 크기"))
+        for title, height in ((tr("작게"), 240), (tr("보통"), 360), (tr("크게"), 520)):
             size_menu.addAction(title, lambda h=height: self.canvas.setFixedHeight(h))
         menu.aboutToHide.connect(menu.deleteLater)
         menu.popup(position)

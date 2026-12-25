@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+from locale_ui import tr
+
 from PySide6.QtCore import QEvent, QPointF, Qt, Signal
 from PySide6.QtGui import QKeySequence, QPainter, QPalette, QPen, QPolygonF, QTextCursor
 from PySide6.QtWidgets import (
@@ -310,8 +312,8 @@ class DirectEditor(QWidget):
             slot_layout.setContentsMargins(0, 0, 0, 0)
             slot_layout.addWidget(field)
             field.setObjectName("directPart")
-            field.setPlaceholderText("수식" if mode == "root" else title)
-            field.setAccessibleName(title)
+            field.setPlaceholderText(tr("수식") if mode == "root" else tr(title))
+            field.setAccessibleName(tr(title))
             field.setAlignment(Qt.AlignmentFlag.AlignCenter)
             field.installEventFilter(self)
             field.textEdited.connect(self.emit_source)
@@ -344,7 +346,7 @@ class DirectEditor(QWidget):
                 layout.addWidget(self.slots[1], alignment=Qt.AlignmentFlag.AlignTop)
         layout.setSpacing(2)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.text_button = QPushButton("텍스트 편집")
+        self.text_button = QPushButton(tr("텍스트 편집"))
         self.text_button.setObjectName("directTextCommand")
         self.text_button.clicked.connect(self.return_to_text)
         row = QHBoxLayout(self)

@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QApplication, QCompleter, QPlainTextEdit
 
 from advanced_commands import ADVANCED_GRAPH_COMMANDS, GRAPH_COMMANDS, _OPTIONS_BY_KIND, _STYLE_OPTIONS
 from commands import COMMAND_ARITIES, FUNCTION_ALIASES, command_name
+from locale_ui import tr
 from plot import COLOR_MAPS, LEGEND_VALUES, LINE_COLORS, LINE_STYLES, PlotStyle
 
 
@@ -278,13 +279,14 @@ class CompletionController(QObject):
                       and (opening is None or entry.opening == opening)]
         self.model.clear()
         for entry in sorted(candidates, key=lambda item: item.name.lower()):
-            item = QStandardItem(f"{entry.signature}  ·  {entry.help}")
+            help_text = tr(entry.help)
+            item = QStandardItem(f"{entry.signature}  ·  {help_text}")
             item.setData(entry.name, _ENTRY_ROLE)
             item.setData(entry.opening, _ENTRY_ROLE + 1)
             item.setData(entry.value, _ENTRY_ROLE + 2)
-            tooltip = f"{entry.signature}\n{entry.help}"
+            tooltip = f"{entry.signature}\n{help_text}"
             if entry.details:
-                tooltip += "\n" + entry.details
+                tooltip += "\n" + "\n".join(tr(line) for line in entry.details.splitlines())
             item.setToolTip(tooltip)
             self.model.appendRow(item)
         if not candidates:

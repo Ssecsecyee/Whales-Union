@@ -9,6 +9,8 @@ import weakref
 from collections import OrderedDict
 from dataclasses import dataclass
 
+from locale_ui import tr
+
 from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, Signal
 from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import QApplication, QDialog, QLabel, QMenu, QScrollArea, QSizePolicy, QVBoxLayout
@@ -311,7 +313,7 @@ class FormulaLabel(QLabel):
         self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         if name == "result":
             self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-            self.setAccessibleDescription("Ctrl+C로 원본 수식 복사")
+            self.setAccessibleDescription(tr("Ctrl+C로 원본 수식 복사"))
         self.setTextFormat(Qt.TextFormat.RichText)
         self.setText(math_html(source))
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -381,8 +383,8 @@ class FormulaLabel(QLabel):
 
     def show_menu(self, position):
         menu = QMenu(self)
-        copy = menu.addAction("원본 수식 복사")
-        zoom = menu.addAction("수식 확대…")
+        copy = menu.addAction(tr("원본 수식 복사"))
+        zoom = menu.addAction(tr("수식 확대…"))
         zoom.setEnabled(self.mask is not None)
         chosen = menu.exec(self.mapToGlobal(position))
         if chosen == copy:
@@ -394,7 +396,7 @@ class FormulaLabel(QLabel):
         if self.mask is None:
             return
         dialog = QDialog(self)
-        dialog.setWindowTitle("수식 확대")
+        dialog.setWindowTitle(tr("수식 확대"))
         dialog.resize(800, 300)
         scroll = QScrollArea(dialog)
         image = QLabel()

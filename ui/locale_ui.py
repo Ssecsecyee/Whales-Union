@@ -1,0 +1,282 @@
+"""Presentation strings and the per-user display language."""
+
+import re
+
+from PySide6.QtCore import QSettings
+
+LANGUAGES = ("en", "ko")
+_language = "en"
+
+_ENGLISH = {
+    "노트북 명령": "Notebook commands",
+    "셀 삽입 위치": "Cell insertion point",
+    "연산 설정": "Operation settings",
+    "일반 수식의 연산 종류와 변수 설정": "Choose the operation and variable for a plain expression",
+    "연산": "Operation",
+    "변수": "Variable",
+    "연산 변수": "Operation variable",
+    "x 최솟값": "x minimum",
+    "x 최댓값": "x maximum",
+    "하한": "Lower bound",
+    "상한": "Upper bound",
+    "y 최솟값": "y minimum",
+    "y 최댓값": "y maximum",
+    "수식": "Expression",
+    "텍스트": "Text",
+    "2D 그래프": "2D Plot",
+    "3D 그래프": "3D Plot",
+    "셀 선택": "Select cell",
+    "실행 대기 · 이전 결과": "Queued · previous result",
+    "실행 대기": "Queued",
+    "오류": "Error",
+    "결과 접힘": "Output collapsed",
+    "실수 해가 없습니다.": "There are no real solutions.",
+    "모든 실수가 해입니다.": "All real numbers are solutions.",
+    "실수 해": "Real solutions",
+    "원시함수": "Antiderivative",
+    "F(하한) =": "F(lower) =",
+    "F(상한) =": "F(upper) =",
+    "정의역 조건": "Domain conditions",
+    "준비": "Ready",
+    "새 문서": "New",
+    "열기…": "Open…",
+    "저장": "Save",
+    "다른 이름으로 저장…": "Save As…",
+    "+ 수식 셀": "+ Math Cell",
+    "+ 텍스트 셀": "+ Text Cell",
+    "그래프": "Graphics",
+    "+ 수식": "+ Math",
+    "+ 텍스트": "+ Text",
+    "셀 삭제": "Delete Cell",
+    "▶ 실행": "▶ Run",
+    "선택 셀 실행 (Shift+Enter 또는 숫자 패드 Enter)": "Run selected cells (Shift+Enter or keypad Enter)",
+    "전체 실행": "Run All",
+    "다크 테마": "Dark Theme",
+    "파일": "File",
+    "편집": "Edit",
+    "실행 취소": "Undo",
+    "다시 실행": "Redo",
+    "잘라내기": "Cut",
+    "복사": "Copy",
+    "붙여넣기": "Paste",
+    "모두 선택": "Select All",
+    "삽입": "Insert",
+    "서식": "Format",
+    "셀": "Cell",
+    "이전 셀": "Previous Cell",
+    "다음 셀": "Next Cell",
+    "이전 셀까지 선택": "Select Through Previous Cell",
+    "다음 셀까지 선택": "Select Through Next Cell",
+    "이전 삽입 위치": "Previous Insertion Point",
+    "다음 삽입 위치": "Next Insertion Point",
+    "선택 셀 묶기": "Group Selected Cells",
+    "묶음 접기/펼치기": "Toggle Cell Group",
+    "결과 접기/펼치기": "Toggle Output",
+    "묶음 해제": "Ungroup Cells",
+    "그래프 초기 보기": "Reset Plot View",
+    "그래프 이미지 저장…": "Save Plot Image…",
+    "계산": "Evaluation",
+    "팔레트": "Palettes",
+    "수식·기호 팔레트…": "Math and Symbols…",
+    "텍스트 편집으로 돌아가기": "Return to Text Editing",
+    "현재 수식 입력의 커서 위치에 삽입": "Insert at the current math cursor",
+    "기호": "Symbols",
+    "수식 입력 미리보기": "Math Input Preview",
+    "창": "Window",
+    "도움말": "Help",
+    "그래프 예제 열기": "Open Graph Examples",
+    "세션 예제 열기": "Open Session Examples",
+    "명령줄 표시": "Show Command Bar",
+    "인수 전체를 선택하거나 텍스트 편집에서 부분식을 선택하세요.": "Select the whole argument, or switch to text editing to select a subexpression.",
+    "수식·기호 팔레트": "Math and Symbols",
+    "입력 미리보기": "Input preview",
+    "명령 수식 인수": "Command argument",
+    "묶음 펼치기": "Expand group",
+    "묶음 접기": "Collapse group",
+    "실행 중… · 이전 결과": "Running… · previous result",
+    "실행 중…": "Running…",
+    "세션 재평가 결과 다름 · 저장 결과": "Replay differs · saved result",
+    "그래프를 복원할 수 없습니다.": "The plot could not be restored.",
+    "그래프 복원 오류": "Plot restoration failed",
+    "실행 완료": "Evaluation finished",
+    "제목 없는 노트북": "Untitled Notebook",
+    " · 미저장": " · Unsaved",
+    "변경 사항 저장": "Save Changes",
+    "현재 노트북의 변경 사항을 저장하시겠습니까?": "Save changes to this notebook?",
+    "노트북 열기": "Open Notebook",
+    "Whales Union 노트북 (*.wun);;모든 파일 (*)": "Whales Union Notebooks (*.wun);;All Files (*)",
+    "열기 실패": "Open Failed",
+    "노트북 저장": "Save Notebook",
+    "Whales Union 노트북 (*.wun)": "Whales Union Notebooks (*.wun)",
+    "저장 실패": "Save Failed",
+    "노트북 저장 완료": "Notebook saved",
+    "실행 완료 후 창을 닫을 수 있습니다.": "The window can be closed when evaluation finishes.",
+    "분수": "Fraction",
+    "근호": "Radical",
+    "제곱근": "Square Root",
+    "거듭제곱": "Power",
+    "분자": "Numerator",
+    "분모": "Denominator",
+    "근호 안의 수식": "Radicand",
+    "밑": "Base",
+    "지수": "Exponent",
+    "미분": "Differentiate",
+    "부정적분": "Indefinite Integral",
+    "정적분": "Definite Integral",
+    "텍스트 편집": "Text Editing",
+    "Ctrl+C로 원본 수식 복사": "Ctrl+C copies the original expression",
+    "원본 수식 복사": "Copy Original Expression",
+    "수식 확대…": "Enlarge Expression…",
+    "수식 확대": "Enlarge Expression",
+    "드래그하여 그래프 높이 조절": "Drag to resize the plot vertically",
+    "2D 함수 그래프": "2D function plot",
+    "3D 함수 그래프": "3D function plot",
+    "2D 매개변수 곡선": "2D parametric curve",
+    "3D 매개변수 곡선": "3D parametric curve",
+    "밀도 그래프": "Density plot",
+    "등고선 그래프": "Contour plot",
+    "우클릭 또는 Shift+F10으로 그래프 도구 열기": "Right-click or press Shift+F10 for plot tools",
+    "왼쪽 드래그로 회전 · 오른쪽 드래그로 확대 · ": "Left-drag to rotate · right-drag to zoom · ",
+    "보기 초기화": "Reset View",
+    "이전 보기": "Previous View",
+    "다음 보기": "Next View",
+    "이동": "Pan",
+    "영역 확대": "Zoom to Rectangle",
+    "그래프 여백": "Configure Subplots",
+    "축·곡선 설정": "Configure Axes and Curves",
+    "이미지 저장…": "Save Image…",
+    "그래프 크기": "Plot Size",
+    "작게": "Small",
+    "보통": "Medium",
+    "크게": "Large",
+    "전개": "Expand",
+    "동류항 정리": "Collect Like Terms",
+    "단계별 전개": "Expand with Steps",
+    "인수분해": "Factor",
+    "방정식 풀이": "Solve Equation",
+    "수식 정규화": "Normalize Expression",
+    "단계별 미분": "Differentiate with Steps",
+    "다항식 전개": "Expand a polynomial",
+    "지정 변수의 다항식 인수분해": "Factor a polynomial in the specified variable",
+    "2차 이하 방정식의 실근 (== 또는 = 사용)": "Real roots of an equation of degree at most two (use == or =)",
+    "지정 변수로 미분": "Differentiate with respect to the specified variable",
+    "부정적분 또는 정적분": "Indefinite or definite integral",
+    "2D 함수 그래프 (복수 수식은 목록으로 입력)": "2D function plot (use a list for multiple curves)",
+    "2D 매개변수 곡선 (선택 옵션 도움말)": "2D parametric curve (options available)",
+    "3D 매개변수 곡선 (선택 옵션 도움말)": "3D parametric curve (options available)",
+    "밀도 그래프 (선택 옵션 도움말)": "Density plot (options available)",
+    "등고선 그래프 (선택 옵션 도움말)": "Contour plot (options available)",
+    "범위 뒤에 쉼표로 선택 옵션 추가:": "Add optional settings after the range, separated by commas:",
+    "사인": "Sine",
+    "코사인": "Cosine",
+    "탄젠트": "Tangent",
+    "자연지수": "Natural exponential",
+    "자연로그": "Natural logarithm",
+    "절댓값": "Absolute value",
+    "아크사인": "Inverse sine",
+    "아크코사인": "Inverse cosine",
+    "아크탄젠트": "Inverse tangent",
+    "옵션 값": "Option value",
+    "그래프 옵션": "Plot option",
+    "{kind} 입력": "{kind} input",
+    "{kind} 셀 {number} 선택": "Select {kind} cell {number}",
+    "{arrow} 풀이 단계 {count}개": "{arrow} Steps ({count})",
+    "{name} 직접 편집": "Edit {name} Directly",
+    "{name} 구조 삽입": "Insert {name} Structure",
+    "빈 수식 셀이나 {name} 하나인 셀에서 사용하세요 (예: {example}).": "Use an empty expression cell or one containing only a {name} (example: {example}).",
+    "셀 {first}–{last} · {count}개": "Cells {first}–{last} · {count}",
+    "셀 {number} 실행 중…": "Running cell {number}…",
+    "셀 {count}개": "Cells: {count}",
+    "언어": "Language",
+    "언어 설정 저장": "Language Preference Saved",
+    "다시 시작하면 표시 언어가 변경됩니다.": "Restart Whales Union to change the display language.",
+    "명령 도움말…": "Command Help…",
+    "명령 도움말": "Command Help",
+    "명령 이름 또는 설명 검색": "Search command names or descriptions",
+    "명령 검색 결과": "Command search results",
+    "실행 예제": "Runnable example",
+    "일치하는 명령이 없습니다.": "No matching commands.",
+    "예제를 새 셀에 삽입": "Insert Example in New Cell",
+    "닫기": "Close",
+    "오프라인 명령 도움말을 사용할 수 없습니다.": "Offline command help is unavailable.",
+    "예제를 삽입했습니다. Shift+Enter로 실행하세요.": "Example inserted. Press Shift+Enter to run it.",
+    "명령의 인수를 비워 둘 수 없습니다.": "Command arguments cannot be empty.",
+    "명령의 괄호 짝과 닫는 괄호 뒤에 남은 입력을 확인하세요.": "Check for unmatched brackets or trailing input after the closing bracket.",
+    "변수에는 예약어가 아닌 영문 식별자를 입력하세요.": "Enter a non-reserved identifier for the variable.",
+    "범위는 {변수, 시작값, 끝값} 형식으로 입력하세요.": "Enter a range in the form {variable, start, end}.",
+    "명령 안의 수식과 함수 인수를 확인하세요.": "Check the expression and function arguments.",
+    "그래프 범위에는 실수 상수식을 입력하세요.": "Enter real constant expressions for the plot range.",
+    "방정식에는 등식 하나(== 또는 =)를 입력하세요.": "Enter one equality (== or =) for the equation.",
+    "직접 편집의 각 자리에 올바른 수식을 입력하세요.": "Enter a valid expression in each structured field.",
+    "지원하지 않는 노트북 형식 또는 버전입니다.": "Unsupported notebook format or version.",
+    "참조할 수 있는 이전 수식 결과가 없습니다.": "There is no previous scalar result to reference.",
+    "Out[n]에는 양의 실행 번호를 입력하세요.": "Use a positive execution number in Out[n].",
+    "이전 결과 참조는 Out[n] 형식입니다.": "Use Out[n] to reference an earlier result.",
+    "수식의 괄호 짝을 확인하세요.": "Check the expression for unmatched brackets.",
+    "지원하지 않는 수식 문법입니다.": "This expression syntax is unsupported.",
+    "수식을 입력하세요. 거듭제곱에는 ^를 사용합니다.": "Enter an expression. Use ^ for powers.",
+    "그래프 수식의 문법을 확인하세요. 곱셈에는 *를 사용합니다.": "Check the plot expression. Use * for multiplication.",
+    "지원하지 않는 그래프 수식입니다. 변수와 함수 이름을 확인하세요.": "Unsupported plot expression. Check variable and function names.",
+    "이 범위에서 그릴 수 있는 연속 표본이 없습니다.": "No continuous samples can be plotted in this range.",
+    "지원하는 그래프 옵션을 이름->값 형식으로 입력하세요.": "Enter supported plot options as name->value.",
+    "정의의 오른쪽에는 하나의 수식을 입력하세요.": "Enter a single expression on the right side of the definition.",
+    "지원하지 않는 명령입니다 ({name}).": "Unsupported command ({name}).",
+    "지원하지 않는 함수입니다 ({name}).": "Unsupported function ({name}).",
+    "{name} 명령의 인수 개수가 올바르지 않습니다.": "Incorrect number of arguments for {name}.",
+    "{fields} 입력란을 모두 채우세요.": "Fill every required field: {fields}.",
+    "계산할 수 없습니다.": "The calculation could not be completed.",
+    "입력을 확인하세요.": "Check your input.",
+    "문서를 열 수 없습니다.": "The notebook could not be opened.",
+    "세부 정보": "Details",
+}
+
+_KOREAN_ERRORS = {
+    "Division by zero": "0으로 나눌 수 없습니다.",
+    "Empty expression": "수식을 입력하세요.",
+}
+_DYNAMIC_ERRORS = (
+    (re.compile(r"지원하지 않는 명령입니다 \(([^)]+)\)\."), "지원하지 않는 명령입니다 ({name})."),
+    (re.compile(r"지원하지 않는 함수입니다 \(([^)]+)\)\."), "지원하지 않는 함수입니다 ({name})."),
+    (re.compile(r"(\w+) 명령의 인수 개수가 올바르지 않습니다\."), "{name} 명령의 인수 개수가 올바르지 않습니다."),
+    (re.compile(r"(분자와 분모|근호 안의 수식|밑와 지수) 입력란을 모두 채우세요\."),
+     "{fields} 입력란을 모두 채우세요."),
+)
+
+
+def language_settings() -> QSettings:
+    return QSettings("Whales Union", "Notebook")
+
+
+def preferred_language(settings: QSettings) -> str:
+    value = settings.value("interface/language", "en", type=str)
+    return value if value in LANGUAGES else "en"
+
+
+def set_language(language: str):
+    global _language
+    _language = language if language in LANGUAGES else "en"
+
+
+def current_language() -> str:
+    return _language
+
+
+def tr(source: str, **values) -> str:
+    text = _ENGLISH.get(source, source) if _language == "en" else source
+    return text.format(**values) if values else text
+
+
+def diagnostic(source: str, fallback: str) -> str:
+    """Localize this view without changing the persisted engine diagnostic."""
+    if _language == "ko":
+        return _KOREAN_ERRORS.get(source, source)
+    if source in _ENGLISH:
+        return tr(source)
+    for pattern, template in _DYNAMIC_ERRORS:
+        match = pattern.fullmatch(source)
+        if match:
+            value = match[1]
+            return tr(template, name=value, fields=" and ".join(tr(field) for field in value.split("와 ")))
+    if any("\uac00" <= character <= "\ud7a3" for character in source):
+        return f"{tr(fallback)}\n{tr('세부 정보')} — {source}"
+    return source

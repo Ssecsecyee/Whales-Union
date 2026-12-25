@@ -15,6 +15,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMenu
 
 from main import NotebookWindow
+from locale_ui import tr
 from notebook import Cell, load
 from advanced_commands import parse_advanced_command, parse_graph_group
 from commands import parse_command
@@ -195,10 +196,10 @@ class GraphNotebookTests(unittest.TestCase):
             menus = [menu for menu in line_widget.findChildren(QMenu) if menu.isVisible()]
             self.assertEqual(len(menus), 1)
             captions = {action.text(): action for action in menus[0].actions()}
-            self.assertIn("이미지 저장…", captions)
-            captions["이동"].trigger()
+            self.assertIn(tr("이미지 저장…"), captions)
+            captions[tr("이동")].trigger()
             self.assertTrue(line_widget.toolbar.mode)
-            captions["그래프 크기"].menu().actions()[-1].trigger()
+            captions[tr("그래프 크기")].menu().actions()[-1].trigger()
             self.assertEqual(line_widget.canvas.height(), 520)
             menus[0].close()
             surface_widget.canvas.setFocus()

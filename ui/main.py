@@ -11,8 +11,10 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QIODevice, QRect, QSaveFile, QSize, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QAction, QCloseEvent, QFont, QIcon, QKeySequence, QPalette, QColor, QShortcut
+from locale_ui import current_language, diagnostic, language_settings, preferred_language, set_language, tr
+
+from PySide6.QtCore import QIODevice, QLibraryInfo, QRect, QSaveFile, QSize, Qt, QThread, QTimer, QTranslator, Signal
+from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QFont, QIcon, QKeySequence, QPalette, QColor, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
@@ -23,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bindings" / "pytho
 from whales_union import Engine, Operation
 from notebook import Cell, CellGroup, Output, OPERATIONS, PLOT_KINDS, VARIABLE_OPERATIONS, encode, load_document
 from commands import command_name, parse_command, plot_axis_names
+from command_help import CommandHelpDialog, command_at_cursor
 from editor import DirectEditor, ExpressionEditor, NotebookTextEdit, STRUCTURE_TEMPLATES, TEMPLATES
 from structured_input import DIRECT_INPUTS, direct_fields
 from formula import FormulaLabel, FormulaRenderer, math_html, to_mathtext
@@ -48,7 +51,7 @@ class NotebookCommandBar(QToolBar):
     """A single row of common actions with native overflow handling."""
 
     def __init__(self, parent, commands):
-        super().__init__("노트북 명령", parent)
+        super().__init__(tr("노트북 명령"), parent)
         self.setObjectName("notebookCommands")
         self.setMovable(False)
         self.setFloatable(False)
@@ -105,7 +108,7 @@ class InsertionPoint(QFrame):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_InputMethodEnabled)
         self.setFixedHeight(9)
-        self.setAccessibleName("셀 삽입 위치")
+        self.setAccessibleName(tr("셀 삽입 위치"))
         self.setCursor(Qt.CursorShape.IBeamCursor)
 
     def mousePressEvent(self, event):
@@ -194,11 +197,11 @@ class CellWidget(QFrame):
         self.select_button.clicked.connect(lambda: self.range_requested.emit(self, False))
         header.addWidget(self.select_button)
         header.addStretch()
-        self.details_button = QPushButton("연산 설정")
+        self.details_button = QPushButton(tr("연산 설정"))
         self.details_button.setObjectName("copy")
         self.details_button.setCheckable(True)
         self.details_button.setChecked(cell.operation != Operation.EXPAND_STEPS.name)
-        self.details_button.setToolTip("일반 수식의 연산 종류와 변수 설정")
+        self.details_button.setToolTip(tr("일반 수식의 연산 종류와 변수 설정"))
         header.addWidget(self.details_button)
         self.state = label("", "muted")
         self.state.setWordWrap(False)
@@ -209,19 +212,19 @@ class CellWidget(QFrame):
         self.controls = QWidget()
         control_layout = QHBoxLayout(self.controls)
         control_layout.setContentsMargins(0, 0, 0, 0)
-        self.operation_label = label("연산", "muted")
+        self.operation_label = label(tr("연산"), "muted")
         control_layout.addWidget(self.operation_label)
         self.operation = QComboBox()
         for operation, caption in OPERATIONS.items():
-            self.operation.addItem(caption, operation.name)
+            self.operation.addItem(tr(caption), operation.name)
         self.operation.setCurrentIndex(self.operation.findData(cell.operation))
         control_layout.addWidget(self.operation)
-        self.variable_label = label("변수", "muted")
+        self.variable_label = label(tr("변수"), "muted")
         self.variable = QLineEdit(cell.variable)
         self.variable.setFixedWidth(64)
-        self.variable.setAccessibleName("연산 변수")
-        self.lower_label = label("x 최솟값" if self.is_plot else "하한", "muted")
-        self.upper_label = label("x 최댓값" if self.is_plot else "상한", "muted")
+        self.variable.setAccessibleName(tr("연산 변수"))
+        self.lower_label = label(tr("x 최솟값") if self.is_plot else tr("하한"), "muted")
+        self.upper_label = label(tr("x 최댓값") if self.is_plot else tr("상한"), "muted")
         self.lower, self.upper = QLineEdit(cell.lower), QLineEdit(cell.upper)
         for widget in (self.lower, self.upper):
             widget.setFixedWidth(76)
@@ -230,7 +233,7 @@ class CellWidget(QFrame):
         for widget in (self.variable_label, self.variable, self.lower_label, self.lower, self.upper_label, self.upper):
             control_layout.addWidget(widget)
         self.y_lower, self.y_upper = QLineEdit(cell.y_lower), QLineEdit(cell.y_upper)
-        for title, widget in (("y 최솟값", self.y_lower), ("y 최댓값", self.y_upper)):
+        for title, widget in ((tr("y 최솟값"), self.y_lower), (tr("y 최댓값"), self.y_upper)):
             caption = label(title, "muted")
             caption.setVisible(cell.kind == "plot3d")
             widget.setVisible(cell.kind == "plot3d")
@@ -247,7 +250,7 @@ class CellWidget(QFrame):
             self.editor.execute_requested.connect(self.execute_requested)
             self.editor.execute_all_requested.connect(self.execute_all_requested)
         self.editor.setObjectName("note" if cell.kind == "text" else "expression")
-        self.editor.setAccessibleName(CELL_NAMES[cell.kind] + " 입력")
+        self.editor.setAccessibleName(tr("{kind} 입력", kind=tr(CELL_NAMES[cell.kind])))
         self.layout.addWidget(self.editor)
         self.direct_editor: DirectEditor | None = None
         self.last_direct_field: QLineEdit | None = None
@@ -355,20 +358,20 @@ class CellWidget(QFrame):
 
     def set_number(self, number: int):
         # Document position is useful for accessible selection, independently of execution order.
-        text = f"{CELL_NAMES[self.cell.kind]} 셀 {number} 선택"
+        text = tr("{kind} 셀 {number} 선택", kind=tr(CELL_NAMES[self.cell.kind]), number=number)
         self.select_button.setAccessibleName(text)
         self.select_button.setToolTip(text)
         self.cell_rail.setAccessibleName(text)
-        self.cell_rail.setToolTip("셀 선택")
+        self.cell_rail.setToolTip(tr("셀 선택"))
         self.set_execution_number(self.execution_number)
 
     def set_execution_number(self, number: int | None):
         self.execution_number = number
         index = "" if number is None else str(number)
         if self.cell.kind == "text":
-            self.select_button.setText("텍스트")
+            self.select_button.setText(tr("텍스트"))
         else:
-            suffix = f" · {CELL_NAMES[self.cell.kind]}" if self.is_plot else ""
+            suffix = f" · {tr(CELL_NAMES[self.cell.kind])}" if self.is_plot else ""
             self.select_button.setText(f"In[{index}]{suffix}")
         if self.output_caption is not None:
             self.output_caption.setText(f"Out[{index}]")
@@ -435,7 +438,7 @@ class CellWidget(QFrame):
         self.details_button.setEnabled(not busy)
 
     def begin_run(self):
-        self.set_state("실행 대기 · 이전 결과" if self.rendered_output is not None else "실행 대기")
+        self.set_state(tr("실행 대기 · 이전 결과") if self.rendered_output is not None else tr("실행 대기"))
 
     def formula(self, expression: str, *, name="step", points=12) -> FormulaLabel:
         command = command_name(self.cell.text) if self.cell.kind == "math" else None
@@ -451,7 +454,7 @@ class CellWidget(QFrame):
         is_error = isinstance(output, Output) and (
             output.error or output.status in ("INVALID_REQUEST", "ENGINE_ERROR", "INTERNAL_ERROR")
         )
-        self.set_state("오류" if is_error else "결과 접힘" if self.output_collapsed and output is not None else "")
+        self.set_state(tr("오류") if is_error else tr("결과 접힘") if self.output_collapsed and output is not None else "")
         if output == self.rendered_output:
             return
 
@@ -474,7 +477,8 @@ class CellWidget(QFrame):
         self.output_caption = label(f"Out[{index}]", "outputCaption")
         self.output_layout.addWidget(self.output_caption)
         if is_error:
-            self.output_layout.addWidget(label(output.error or output.status, "error"))
+            fallback = "입력을 확인하세요." if output.status == "INVALID_REQUEST" else "계산할 수 없습니다."
+            self.output_layout.addWidget(label(diagnostic(output.error or output.status, fallback), "error"))
             self.output_box.setVisible(not self.output_collapsed)
             return
         if plot is not None:
@@ -496,28 +500,28 @@ class CellWidget(QFrame):
         if output.expression:
             self.output_layout.addWidget(self.formula(output.expression, name="result", points=16))
         if output.status == "NO_REAL_ROOTS":
-            self.output_layout.addWidget(label("실수 해가 없습니다."))
+            self.output_layout.addWidget(label(tr("실수 해가 없습니다.")))
         elif output.status == "ALL_REAL_NUMBERS":
-            self.output_layout.addWidget(label("모든 실수가 해입니다."))
+            self.output_layout.addWidget(label(tr("모든 실수가 해입니다.")))
         if output.roots:
-            self.output_layout.addWidget(label("실수 해", "section"))
+            self.output_layout.addWidget(label(tr("실수 해"), "section"))
             self.output_layout.addWidget(self.formula(", ".join(output.roots)))
         if output.primitive:
-            self.output_layout.addWidget(label("원시함수", "section"))
+            self.output_layout.addWidget(label(tr("원시함수"), "section"))
             self.output_layout.addWidget(self.formula(output.primitive))
             endpoints = QWidget()
             layout = QHBoxLayout(endpoints)
             layout.setContentsMargins(0, 0, 0, 0)
-            for title, value in (("F(하한) =", output.lower_value), ("F(상한) =", output.upper_value)):
+            for title, value in ((tr("F(하한) ="), output.lower_value), (tr("F(상한) ="), output.upper_value)):
                 layout.addWidget(label(title, "muted"))
                 layout.addWidget(self.formula(value), 1)
             self.output_layout.addWidget(endpoints)
         if output.conditions:
-            self.output_layout.addWidget(label("정의역 조건", "section"))
+            self.output_layout.addWidget(label(tr("정의역 조건"), "section"))
             for condition in output.conditions:
                 self.output_layout.addWidget(self.formula(condition, name="condition", points=11))
         if output.steps:
-            self.steps_button = QPushButton(f"▸ 풀이 단계 {len(output.steps)}개")
+            self.steps_button = QPushButton(tr("{arrow} 풀이 단계 {count}개", arrow="▸", count=len(output.steps)))
             self.steps_button.setObjectName("copy")
             self.steps_button.setCheckable(True)
             self.steps_button.toggled.connect(self.toggle_steps)
@@ -525,14 +529,14 @@ class CellWidget(QFrame):
         self.output_box.setVisible(not self.output_collapsed)
 
     def toggle_output(self):
-        if self.rendered_output is not None and self.state.text() in ("", "결과 접힘"):
+        if self.rendered_output is not None and self.state.text() in ("", tr("결과 접힘")):
             self.output_collapsed = not self.output_collapsed
             self.output_box.setVisible(not self.output_collapsed)
-            self.set_state("결과 접힘" if self.output_collapsed else "")
+            self.set_state(tr("결과 접힘") if self.output_collapsed else "")
 
     def toggle_steps(self, expanded: bool):
         steps = self.rendered_output.steps
-        self.steps_button.setText(f"{'▾' if expanded else '▸'} 풀이 단계 {len(steps)}개")
+        self.steps_button.setText(tr("{arrow} 풀이 단계 {count}개", arrow="▾" if expanded else "▸", count=len(steps)))
         if expanded and self.steps_box is None:
             self.steps_box = QWidget()
             layout = QVBoxLayout(self.steps_box)
@@ -555,10 +559,11 @@ class NotebookGroup:
 
 
 class NotebookWindow(QMainWindow):
-    def __init__(self, library: str | None = None):
+    def __init__(self, library: str | None = None, *, settings=None):
         super().__init__()
         self.setWindowIcon(QIcon(str(Path(__file__).resolve().parent / "assets/icons/whales-union.ico")))
         self.library = library
+        self.settings = settings if settings is not None else language_settings()
         self.cells: list[CellWidget] = []
         self.groups: list[NotebookGroup] = []
         self.folded_cells: set[CellWidget] = set()
@@ -623,7 +628,7 @@ class NotebookWindow(QMainWindow):
         self.document_info = label("", "muted")
         self.document_info.setWordWrap(False)
         self.statusBar().addPermanentWidget(self.document_info)
-        self.statusBar().showMessage("준비", 3000)
+        self.statusBar().showMessage(tr("준비"), 3000)
         self.reset_document([Cell()])
         self.set_theme(False)
 
@@ -636,116 +641,128 @@ class NotebookWindow(QMainWindow):
         return action
 
     def build_actions(self):
-        self.new_action = self.action("새 문서", self.new_document, "Ctrl+N")
-        self.open_action = self.action("열기…", self.open_document, "Ctrl+O")
-        self.save_action = self.action("저장", self.save_document, "Ctrl+S")
-        self.save_as_action = self.action("다른 이름으로 저장…", self.save_as, "Ctrl+Shift+S")
-        self.math_action = self.action("+ 수식 셀", lambda: self.insert_cell(Cell()), "Ctrl+M")
-        self.text_action = self.action("+ 텍스트 셀", lambda: self.insert_cell(Cell(kind="text")), "Ctrl+T")
-        self.plot2d_action = self.action("2D 그래프", lambda: self.add_plot("plot2d"))
-        self.plot3d_action = self.action("3D 그래프", lambda: self.add_plot("plot3d"))
-        graph_menu = QMenu("그래프", self)
+        self.new_action = self.action(tr("새 문서"), self.new_document, "Ctrl+N")
+        self.open_action = self.action(tr("열기…"), self.open_document, "Ctrl+O")
+        self.save_action = self.action(tr("저장"), self.save_document, "Ctrl+S")
+        self.save_as_action = self.action(tr("다른 이름으로 저장…"), self.save_as, "Ctrl+Shift+S")
+        self.math_action = self.action(tr("+ 수식 셀"), lambda: self.insert_cell(Cell()), "Ctrl+M")
+        self.text_action = self.action(tr("+ 텍스트 셀"), lambda: self.insert_cell(Cell(kind="text")), "Ctrl+T")
+        self.plot2d_action = self.action(tr("2D 그래프"), lambda: self.add_plot("plot2d"))
+        self.plot3d_action = self.action(tr("3D 그래프"), lambda: self.add_plot("plot3d"))
+        graph_menu = QMenu(tr("그래프"), self)
         graph_menu.addActions([self.plot2d_action, self.plot3d_action])
         self.graph_action = graph_menu.menuAction()
-        self.math_action.setIconText("+ 수식")
-        self.text_action.setIconText("+ 텍스트")
-        self.delete_action = self.action("셀 삭제", self.delete_cell)
-        self.run_action = self.action("▶ 실행", self.run_selected)
-        self.run_action.setToolTip("선택 셀 실행 (Shift+Enter 또는 숫자 패드 Enter)")
+        self.math_action.setIconText(tr("+ 수식"))
+        self.text_action.setIconText(tr("+ 텍스트"))
+        self.delete_action = self.action(tr("셀 삭제"), self.delete_cell)
+        self.run_action = self.action(tr("▶ 실행"), self.run_selected)
+        self.run_action.setToolTip(tr("선택 셀 실행 (Shift+Enter 또는 숫자 패드 Enter)"))
         self.run_shortcut = QShortcut(self)
         self.run_shortcut.setKeys([QKeySequence("Shift+Return"), QKeySequence("Shift+Enter"),
                                    QKeySequence("Enter"), QKeySequence("Num+Enter")])
         self.run_shortcut.activated.connect(self.run_selected_from_keyboard)
-        self.all_action = self.action("전체 실행", self.run_all, "Ctrl+Alt+Return")
+        self.all_action = self.action(tr("전체 실행"), self.run_all, "Ctrl+Alt+Return")
         self.all_action.setShortcuts([QKeySequence("Ctrl+Alt+Return"), QKeySequence("Ctrl+Alt+Enter")])
-        self.theme_action = self.action("다크 테마", lambda checked: self.set_theme(checked))
+        self.theme_action = self.action(tr("다크 테마"), lambda checked: self.set_theme(checked))
         self.theme_action.setCheckable(True)
-        file_menu = self.menuBar().addMenu("파일")
+        file_menu = self.menuBar().addMenu(tr("파일"))
         file_menu.addActions([self.new_action, self.open_action, self.save_action, self.save_as_action])
-        edit_menu = self.menuBar().addMenu("편집")
+        edit_menu = self.menuBar().addMenu(tr("편집"))
         self.edit_actions = {}
-        for title, method, shortcut in (("실행 취소", "undo", "Ctrl+Z"), ("다시 실행", "redo", "Ctrl+Y"),
-                                        ("잘라내기", "cut", "Ctrl+X"), ("복사", "copy", "Ctrl+C"),
-                                        ("붙여넣기", "paste", "Ctrl+V"), ("모두 선택", "selectAll", "Ctrl+A")):
+        for title, method, shortcut in ((tr("실행 취소"), "undo", "Ctrl+Z"), (tr("다시 실행"), "redo", "Ctrl+Y"),
+                                        (tr("잘라내기"), "cut", "Ctrl+X"), (tr("복사"), "copy", "Ctrl+C"),
+                                        (tr("붙여넣기"), "paste", "Ctrl+V"), (tr("모두 선택"), "selectAll", "Ctrl+A")):
             action = self.action(title, lambda checked=False, value=method: self.edit_focused(value), shortcut)
             # Text widgets own their native editing shortcuts, including result-copy handling.
             action.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
             self.edit_actions[action] = method
             edit_menu.addAction(action)
-        insert_menu = self.menuBar().addMenu("삽입")
+        insert_menu = self.menuBar().addMenu(tr("삽입"))
         insert_menu.addActions([self.math_action, self.text_action, self.plot2d_action, self.plot3d_action])
-        format_menu = self.menuBar().addMenu("서식")
-        cell_menu = self.menuBar().addMenu("셀")
+        format_menu = self.menuBar().addMenu(tr("서식"))
+        cell_menu = self.menuBar().addMenu(tr("셀"))
         cell_menu.addAction(self.delete_action)
         cell_menu.addSeparator()
-        self.previous_cell_action = self.action("이전 셀", lambda: self.navigate_cells(-1), "Ctrl+PgUp")
-        self.next_cell_action = self.action("다음 셀", lambda: self.navigate_cells(1), "Ctrl+PgDown")
+        self.previous_cell_action = self.action(tr("이전 셀"), lambda: self.navigate_cells(-1), "Ctrl+PgUp")
+        self.next_cell_action = self.action(tr("다음 셀"), lambda: self.navigate_cells(1), "Ctrl+PgDown")
         cell_menu.addActions([self.previous_cell_action, self.next_cell_action])
-        self.extend_previous_action = self.action("이전 셀까지 선택", lambda: self.navigate_cells(-1, extend=True),
+        self.extend_previous_action = self.action(tr("이전 셀까지 선택"), lambda: self.navigate_cells(-1, extend=True),
                                                   "Ctrl+Shift+PgUp")
-        self.extend_next_action = self.action("다음 셀까지 선택", lambda: self.navigate_cells(1, extend=True),
+        self.extend_next_action = self.action(tr("다음 셀까지 선택"), lambda: self.navigate_cells(1, extend=True),
                                               "Ctrl+Shift+PgDown")
-        self.before_gap_action = self.action("이전 삽입 위치", lambda: self.focus_insertion(-1), "Ctrl+Alt+Up")
-        self.after_gap_action = self.action("다음 삽입 위치", lambda: self.focus_insertion(1), "Ctrl+Alt+Down")
-        self.group_action = self.action("선택 셀 묶기", self.group_selection)
-        self.toggle_group_action = self.action("묶음 접기/펼치기", self.toggle_active_group)
-        self.toggle_output_action = self.action("결과 접기/펼치기", lambda: self.active and self.active.toggle_output())
-        self.ungroup_action = self.action("묶음 해제", self.ungroup)
+        self.before_gap_action = self.action(tr("이전 삽입 위치"), lambda: self.focus_insertion(-1), "Ctrl+Alt+Up")
+        self.after_gap_action = self.action(tr("다음 삽입 위치"), lambda: self.focus_insertion(1), "Ctrl+Alt+Down")
+        self.group_action = self.action(tr("선택 셀 묶기"), self.group_selection)
+        self.toggle_group_action = self.action(tr("묶음 접기/펼치기"), self.toggle_active_group)
+        self.toggle_output_action = self.action(tr("결과 접기/펼치기"), lambda: self.active and self.active.toggle_output())
+        self.ungroup_action = self.action(tr("묶음 해제"), self.ungroup)
         cell_menu.addActions([self.extend_previous_action, self.extend_next_action])
         cell_menu.addActions([self.before_gap_action, self.after_gap_action])
         cell_menu.addSeparator()
         cell_menu.addActions([self.group_action, self.toggle_group_action, self.ungroup_action, self.toggle_output_action])
-        graphics_menu = self.menuBar().addMenu("그래프")
+        graphics_menu = self.menuBar().addMenu(tr("그래프"))
         graphics_menu.addActions([self.plot2d_action, self.plot3d_action])
-        self.plot_home_action = self.action("그래프 초기 보기", lambda: self.plot_operation("home"))
-        self.plot_save_action = self.action("그래프 이미지 저장…", lambda: self.plot_operation("save_figure"))
+        self.plot_home_action = self.action(tr("그래프 초기 보기"), lambda: self.plot_operation("home"))
+        self.plot_save_action = self.action(tr("그래프 이미지 저장…"), lambda: self.plot_operation("save_figure"))
         graphics_menu.addActions([self.plot_home_action, self.plot_save_action])
         file_menu.addAction(self.plot_save_action)
-        evaluation_menu = self.menuBar().addMenu("계산")
+        evaluation_menu = self.menuBar().addMenu(tr("계산"))
         evaluation_menu.addActions([self.run_action, self.all_action])
-        self.settings_action = self.action("연산 설정", self.toggle_operation_settings)
+        self.settings_action = self.action(tr("연산 설정"), self.toggle_operation_settings)
         evaluation_menu.addAction(self.settings_action)
-        palette_menu = self.menuBar().addMenu("팔레트")
-        self.palette_action = self.action("수식·기호 팔레트…", self.open_math_palette)
+        palette_menu = self.menuBar().addMenu(tr("팔레트"))
+        self.palette_action = self.action(tr("수식·기호 팔레트…"), self.open_math_palette)
         palette_menu.addAction(self.palette_action)
         palette_menu.addSeparator()
         self.direct_actions = {}
         for mode, (caption, _, _) in DIRECT_INPUTS.items():
-            action = self.action(f"{caption} 직접 편집", lambda checked=False, value=mode: self.enter_direct_input(value))
+            action = self.action(tr("{name} 직접 편집", name=tr(caption)),
+                                 lambda checked=False, value=mode: self.enter_direct_input(value))
             format_menu.addAction(action)
             self.direct_actions[mode] = action
-        self.text_input_action = self.action("텍스트 편집으로 돌아가기", self.exit_direct_input)
+        self.text_input_action = self.action(tr("텍스트 편집으로 돌아가기"), self.exit_direct_input)
         format_menu.addAction(self.text_input_action)
         insert_menu.addSeparator()
         self.template_actions = {}
         for caption, (template, math_only) in TEMPLATES.items():
-            action = self.action(caption, lambda checked=False, value=template: self.insert_template(value))
-            action.setToolTip("현재 수식 입력의 커서 위치에 삽입")
+            action = self.action(tr(caption), lambda checked=False, value=template: self.insert_template(value))
+            action.setToolTip(tr("현재 수식 입력의 커서 위치에 삽입"))
             insert_menu.addAction(action)
             palette_menu.addAction(action)
             self.template_actions[action] = math_only
         self.structure_actions = {}
         for mode, shortcut in (("fraction", "Ctrl+/"), ("root", "Ctrl+2"), ("power", "Ctrl+6")):
             caption = DIRECT_INPUTS[mode][0]
-            action = self.action(f"{caption} 구조 삽입", lambda checked=False, value=mode: self.insert_structure(value), shortcut)
+            action = self.action(tr("{name} 구조 삽입", name=tr(caption)),
+                                 lambda checked=False, value=mode: self.insert_structure(value), shortcut)
             self.structure_actions[mode] = action
         insert_menu.addSeparator()
         insert_menu.addActions(list(self.structure_actions.values()))
-        symbols = insert_menu.addMenu("기호")
+        symbols = insert_menu.addMenu(tr("기호"))
         self.symbol_actions = []
         for caption, source in (("π", "pi"), ("ℯ", "E"), ("×", "*"), ("÷", "/")):
             action = self.action(caption, lambda checked=False, value=source: self.insert_symbol(value))
             self.symbol_actions.append(action)
             symbols.addAction(action)
-        self.preview_action = self.action("수식 입력 미리보기", lambda checked: self.schedule_preview())
+        self.preview_action = self.action(tr("수식 입력 미리보기"), lambda checked: self.schedule_preview())
         self.preview_action.setCheckable(True)
         self.preview_action.setChecked(False)
-        window_menu = self.menuBar().addMenu("창")
+        window_menu = self.menuBar().addMenu(tr("창"))
         window_menu.addActions([self.theme_action, self.preview_action])
-        help_menu = self.menuBar().addMenu("도움말")
+        language_menu = window_menu.addMenu(tr("언어"))
+        language_group = QActionGroup(language_menu)
+        for language, name in (("en", "English"), ("ko", "한국어")):
+            action = self.action(name, lambda checked=False, value=language: self.choose_language(value))
+            action.setCheckable(True)
+            action.setChecked(language == preferred_language(self.settings))
+            language_group.addAction(action)
+            language_menu.addAction(action)
+        help_menu = self.menuBar().addMenu(tr("도움말"))
+        self.command_help_action = self.action(tr("명령 도움말…"), self.open_command_help, "F1")
+        help_menu.addAction(self.command_help_action)
         self.example_actions = [self.action(title, lambda checked=False, value=name: self.open_example(value))
-                                for title, name in (("그래프 예제 열기", "graphs.wun"),
-                                                    ("세션 예제 열기", "session-graphs.wun"))]
+                                for title, name in ((tr("그래프 예제 열기"), "graphs.wun"),
+                                                    (tr("세션 예제 열기"), "session-graphs.wun"))]
         help_menu.addActions(self.example_actions)
         self.command_bar = NotebookCommandBar(self, (
             (self.new_action, self.open_action, self.save_action),
@@ -753,11 +770,12 @@ class NotebookWindow(QMainWindow):
             (self.run_action, self.all_action),
         ))
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.command_bar)
-        self.command_bar.toggleViewAction().setText("명령줄 표시")
+        self.command_bar.toggleViewAction().setText(tr("명령줄 표시"))
         window_menu.addAction(self.command_bar.toggleViewAction())
         self.mutating_actions = [self.new_action, self.open_action, self.save_action, self.save_as_action,
                                  self.math_action, self.text_action, self.graph_action, self.plot2d_action, self.plot3d_action,
-                                 self.delete_action, self.run_action, self.all_action, *self.example_actions]
+                                 self.delete_action, self.run_action, self.all_action, self.command_help_action,
+                                 *self.example_actions]
 
     def set_theme(self, dark: bool):
         self.dark = dark
@@ -976,13 +994,57 @@ class NotebookWindow(QMainWindow):
             self.path = None
             self.update_title()
 
+    def choose_language(self, language: str):
+        self.settings.setValue("interface/language", language)
+        self.settings.sync()
+        if language != current_language():
+            self.statusBar().showMessage(tr("다시 시작하면 표시 언어가 변경됩니다."), 6000)
+
+    def open_command_help(self):
+        if self.worker is not None:
+            return
+        try:
+            from help_catalog import search_commands
+        except ModuleNotFoundError as error:
+            if error.name != "help_catalog":
+                raise
+            self.statusBar().showMessage(tr("오프라인 명령 도움말을 사용할 수 없습니다."), 6000)
+            return
+
+        def known(name):
+            key = name.casefold()
+            return any(key in {entry.name.casefold(), *(alias.casefold() for alias in entry.aliases)}
+                       for entry in search_commands(name))
+
+        query = ""
+        if self.active is not None and self.active.cell.kind != "text":
+            field = self.active_math_field()
+            if isinstance(field, QPlainTextEdit):
+                cursor = field.textCursor()
+                # Qt cursor offsets count UTF-16 code units.
+                source = field.toPlainText()
+                prefix = source.encode("utf-16-le")[:2 * cursor.position()].decode("utf-16-le", errors="ignore")
+                query = command_at_cursor(source, len(prefix), cursor.selectedText(), known=known)
+            elif isinstance(field, QLineEdit):
+                source = field.text()
+                prefix = source.encode("utf-16-le")[:2 * field.cursorPosition()].decode("utf-16-le", errors="ignore")
+                query = command_at_cursor(source, len(prefix), field.selectedText(), known=known)
+        dialog = CommandHelpDialog(self, search_commands, query, self.insert_help_example)
+        dialog.open()
+
+    def insert_help_example(self, example: str):
+        if self.worker is None:
+            self.insert_cell(Cell(text=example))
+            self.statusBar().showMessage(tr("예제를 삽입했습니다. Shift+Enter로 실행하세요."), 4500)
+
     def enter_direct_input(self, mode: str):
         cell = self.active
         if self.worker is not None or cell is None or cell.cell.kind != "math" or cell.direct_editor is not None:
             return
         if not cell.switch_to_direct(mode):
             caption, _, example = DIRECT_INPUTS[mode]
-            self.statusBar().showMessage(f"빈 수식 셀이나 {caption} 하나인 셀에서 사용하세요 (예: {example}).", 6000)
+            self.statusBar().showMessage(tr("빈 수식 셀이나 {name} 하나인 셀에서 사용하세요 (예: {example}).",
+                                            name=tr(caption), example=example), 6000)
 
     def exit_direct_input(self):
         if self.worker is None and self.active is not None and self.active.direct_editor is not None:
@@ -1016,7 +1078,7 @@ class NotebookWindow(QMainWindow):
         if self.active.direct_editor is None:
             self.insert_template(TEMPLATES[STRUCTURE_TEMPLATES[mode]][0])
         elif not self.active.direct_editor.insert_structure(mode, self.active_math_field()):
-            self.statusBar().showMessage("인수 전체를 선택하거나 텍스트 편집에서 부분식을 선택하세요.", 4500)
+            self.statusBar().showMessage(tr("인수 전체를 선택하거나 텍스트 편집에서 부분식을 선택하세요."), 4500)
 
     def insert_symbol(self, source):
         if self.worker is not None or self.active is None or self.active.cell.kind == "text":
@@ -1031,7 +1093,7 @@ class NotebookWindow(QMainWindow):
     def open_math_palette(self):
         if self.math_palette is None:
             dialog = QDialog(self, Qt.WindowType.Tool)
-            dialog.setWindowTitle("수식·기호 팔레트")
+            dialog.setWindowTitle(tr("수식·기호 팔레트"))
             layout = QVBoxLayout(dialog)
             for actions in (list(self.structure_actions.values()), list(self.template_actions)[3:], self.symbol_actions):
                 row = QHBoxLayout()
@@ -1068,7 +1130,7 @@ class NotebookWindow(QMainWindow):
         source = cell.cell.text
         if not source.strip() or len(source) > 600:
             return
-        title = "입력 미리보기"
+        title = tr("입력 미리보기")
         calculus = cell.is_plot or Operation[cell.cell.operation] >= Operation.NORMALIZE_CALCULUS
         command = command_name(source) if cell.cell.kind == "math" else None
         if command:
@@ -1081,7 +1143,7 @@ class NotebookWindow(QMainWindow):
                 return
             source = request.text
             calculus = Operation[request.operation] >= Operation.NORMALIZE_CALCULUS
-            title = "명령 수식 인수"
+            title = tr("명령 수식 인수")
         if to_mathtext(source, calculus=calculus) is None:
             return
         panel = QWidget()
@@ -1150,9 +1212,9 @@ class NotebookWindow(QMainWindow):
         for group in self.groups:
             first, last = self.cells.index(group.first), self.cells.index(group.last)
             group.header.setArrowType(Qt.ArrowType.RightArrow if group.collapsed else Qt.ArrowType.DownArrow)
-            label_text = f"셀 {first + 1}–{last + 1} · {last - first + 1}개"
+            label_text = tr("셀 {first}–{last} · {count}개", first=first + 1, last=last + 1, count=last - first + 1)
             group.header.setText(label_text)
-            action_text = "묶음 펼치기" if group.collapsed else "묶음 접기"
+            action_text = tr("묶음 펼치기") if group.collapsed else tr("묶음 접기")
             group.header.setAccessibleName(f"{label_text} {action_text}")
             group.header.setToolTip(action_text)
             self.cell_layout.removeWidget(group.header)
@@ -1316,7 +1378,7 @@ class NotebookWindow(QMainWindow):
         self.group_action.setEnabled(idle and len(chosen) > 1 and not any(self.group_for(widget) for widget in chosen))
         self.toggle_group_action.setEnabled(idle and current_group is not None)
         self.toggle_output_action.setEnabled(idle and self.active is not None and self.active.rendered_output is not None
-                                             and self.active.state.text() in ("", "결과 접힘"))
+                                             and self.active.state.text() in ("", tr("결과 접힘")))
         self.ungroup_action.setEnabled(idle and current_group is not None)
         for group in self.groups:
             group.header.setEnabled(idle)
@@ -1365,8 +1427,8 @@ class NotebookWindow(QMainWindow):
 
     def cell_started(self, index: int):
         widget = self.cells[index]
-        widget.set_state("실행 중… · 이전 결과" if widget.rendered_output is not None else "실행 중…")
-        self.statusBar().showMessage(f"셀 {index + 1} 실행 중…")
+        widget.set_state(tr("실행 중… · 이전 결과") if widget.rendered_output is not None else tr("실행 중…"))
+        self.statusBar().showMessage(tr("셀 {number} 실행 중…", number=index + 1))
 
     def cell_finished(self, index: int, number: int, output: Output | PlotData | PlotGroup):
         self.pending_results.append((index, number, output))
@@ -1418,7 +1480,7 @@ class NotebookWindow(QMainWindow):
         if not widget.cell.plot_ready:
             widget.render_output()
             if output != widget.cell.output:
-                widget.set_state("세션 재평가 결과 다름 · 저장 결과")
+                widget.set_state(tr("세션 재평가 결과 다름 · 저장 결과"))
                 return False
             return True
         if isinstance(output, Output):
@@ -1430,7 +1492,7 @@ class NotebookWindow(QMainWindow):
             except Exception as exc:
                 error = Output("INTERNAL_ERROR", error=str(exc))
         widget.render_output(restoration_error=error)
-        widget.set_state("그래프 복원 오류")
+        widget.set_state(tr("그래프 복원 오류"))
         return False
 
     def finish_execution(self):
@@ -1439,7 +1501,7 @@ class NotebookWindow(QMainWindow):
         for widget in self.cells:
             widget.set_busy(False)
         self.update_actions()
-        self.statusBar().showMessage("실행 완료", 3000)
+        self.statusBar().showMessage(tr("실행 완료"), 3000)
         advance, self.advance_after_run = self.advance_after_run, None
         if advance is None:
             return
@@ -1459,9 +1521,9 @@ class NotebookWindow(QMainWindow):
         self.update_title()
 
     def update_title(self):
-        name = self.path.stem if self.path else "제목 없는 노트북"
+        name = self.path.stem if self.path else tr("제목 없는 노트북")
         self.setWindowTitle(f"{name}{' *' if self.dirty else ''} — Whales Union")
-        self.document_info.setText(f"셀 {len(self.cells)}개" + (" · 미저장" if self.dirty else ""))
+        self.document_info.setText(tr("셀 {count}개", count=len(self.cells)) + (tr(" · 미저장") if self.dirty else ""))
 
     def reset_document(self, cells: list[Cell], path: Path | None = None, groups: Sequence[CellGroup] = ()):
         if self.worker is not None:
@@ -1503,7 +1565,7 @@ class NotebookWindow(QMainWindow):
     def confirm_discard(self) -> bool:
         if not self.dirty:
             return True
-        choice = QMessageBox.question(self, "변경 사항 저장", "현재 노트북의 변경 사항을 저장하시겠습니까?",
+        choice = QMessageBox.question(self, tr("변경 사항 저장"), tr("현재 노트북의 변경 사항을 저장하시겠습니까?"),
                                       QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel)
         if choice == QMessageBox.StandardButton.Save:
             return self.save_document()
@@ -1516,7 +1578,7 @@ class NotebookWindow(QMainWindow):
     def open_document(self):
         if self.worker is not None or not self.confirm_discard():
             return
-        filename, _ = QFileDialog.getOpenFileName(self, "노트북 열기", "", "Whales Union 노트북 (*.wun);;모든 파일 (*)")
+        filename, _ = QFileDialog.getOpenFileName(self, tr("노트북 열기"), "", tr("Whales Union 노트북 (*.wun);;모든 파일 (*)"))
         if filename:
             self.open_path(Path(filename))
 
@@ -1526,7 +1588,7 @@ class NotebookWindow(QMainWindow):
         try:
             cells, groups = load_document(path)
         except (OSError, ValueError) as exc:
-            QMessageBox.critical(self, "열기 실패", str(exc))
+            QMessageBox.critical(self, tr("열기 실패"), diagnostic(str(exc), "문서를 열 수 없습니다."))
             return False
         self.reset_document(cells, path, groups)
         self.run([index for index, cell in enumerate(cells) if cell.has_saved_result],
@@ -1537,7 +1599,7 @@ class NotebookWindow(QMainWindow):
         return self.write_path(self.path) if self.path else self.save_as()
 
     def save_as(self) -> bool:
-        filename, _ = QFileDialog.getSaveFileName(self, "노트북 저장", str(self.path or "notebook.wun"), "Whales Union 노트북 (*.wun)")
+        filename, _ = QFileDialog.getSaveFileName(self, tr("노트북 저장"), str(self.path or "notebook.wun"), tr("Whales Union 노트북 (*.wun)"))
         return bool(filename) and self.write_path(Path(filename))
 
     def write_path(self, path: Path) -> bool:
@@ -1550,16 +1612,16 @@ class NotebookWindow(QMainWindow):
         data = encode([widget.cell for widget in self.cells], groups)
         file = QSaveFile(str(path))
         if not file.open(QIODevice.OpenModeFlag.WriteOnly) or file.write(data) != len(data) or not file.commit():
-            QMessageBox.critical(self, "저장 실패", file.errorString())
+            QMessageBox.critical(self, tr("저장 실패"), file.errorString())
             return False
         self.path, self.dirty = path, False
         self.update_title()
-        self.statusBar().showMessage("노트북 저장 완료", 5000)
+        self.statusBar().showMessage(tr("노트북 저장 완료"), 5000)
         return True
 
     def closeEvent(self, event: QCloseEvent):
         if self.worker is not None:
-            self.statusBar().showMessage("실행 완료 후 창을 닫을 수 있습니다.")
+            self.statusBar().showMessage(tr("실행 완료 후 창을 닫을 수 있습니다."))
             event.ignore()
         elif self.confirm_discard():
             self.formula_renderer.shutdown()
@@ -1575,9 +1637,15 @@ def main():
     args = parser.parse_args()
     app = QApplication(sys.argv[:1])
     app.setApplicationName("Whales Union")
+    settings = language_settings()
+    set_language(preferred_language(settings))
+    qt_translator = QTranslator(app)
+    if current_language() == "ko" and qt_translator.load(
+            "qtbase_ko", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
+        app.installTranslator(qt_translator)
     app.setStyle("Fusion")
     app.setFont(QFont("Malgun Gothic", 10))
-    window = NotebookWindow(args.library)
+    window = NotebookWindow(args.library, settings=settings)
     app.setWindowIcon(window.windowIcon())
     if args.document:
         window.open_path(args.document)

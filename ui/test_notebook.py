@@ -13,7 +13,7 @@ import numpy as np
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import Qt, QElapsedTimer
+from PySide6.QtCore import Qt, QElapsedTimer, QSettings
 from PySide6.QtGui import QFont, QInputMethodEvent, QTextCursor
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QToolButton
@@ -23,6 +23,8 @@ from notebook import Cell, CellGroup, load, load_document
 from formula import FormulaLabel, to_mathtext
 from editor import TEMPLATES
 from completion import CompletionController
+from command_help import CommandHelpDialog
+from locale_ui import current_language, preferred_language, set_language, tr
 from plot import PlotStyle
 from session import HistoryEntry
 
@@ -60,10 +62,72 @@ class NotebookTests(unittest.TestCase):
             with self.subTest(size=size):
                 self.assertFalse(icon.pixmap(size, size).isNull())
 
+    def test_language_preference_preserves_source_and_reapplies_at_startup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "settings.ini")
+            settings = QSettings(path, QSettings.Format.IniFormat)
+            self.assertEqual(preferred_language(settings), "en")
+            window = NotebookWindow(settings=settings)
+            reopened = None
+            try:
+                source = "D[Sin[x],x]"
+                window.cells[0].editor.setPlainText(source)
+                self.assertEqual(window.new_action.text(), "New")
+                window.choose_language("ko")
+                self.assertEqual(window.new_action.text(), "New")
+                self.assertEqual(window.cells[0].cell.text, source)
+                self.assertTrue(window.dirty)
+                reread = QSettings(path, QSettings.Format.IniFormat)
+                self.assertEqual(preferred_language(reread), "ko")
+                set_language(preferred_language(reread))
+                reopened = NotebookWindow(settings=reread)
+                self.assertEqual(reopened.new_action.text(), "새 문서")
+                self.assertEqual(reopened.command_help_action.text(), "명령 도움말…")
+            finally:
+                if reopened is not None:
+                    reopened.close()
+                set_language("en")
+                window.dirty = False
+                window.close()
+
+    def test_command_help_f1_then_search_insert_and_run(self):
+        try:
+            from help_catalog import search_commands
+        except ModuleNotFoundError:
+            self.skipTest("The independently maintained help catalog is unavailable.")
+        window = self.window
+        cell = window.cells[0]
+        source = "D[Sin[x],x]"
+        cell.editor.setPlainText(source)
+        cursor = cell.editor.textCursor()
+        cursor.setPosition(6)
+        cell.editor.setTextCursor(cursor)
+        QTest.keyClick(cell.editor, Qt.Key.Key_F1)
+        self.app.processEvents()
+        dialog = window.findChild(CommandHelpDialog)
+        self.assertIsNotNone(dialog)
+        self.assertTrue(dialog.isVisible())
+        self.assertEqual(dialog.results.currentItem().text(), "Sin")
+        self.assertEqual(current_language(), "en")
+        dialog.search.setText("정적분")
+        entry = search_commands("정적분")[0]
+        self.assertEqual(dialog.results.currentItem().text(), entry.name)
+        self.assertIn(entry.summary_en, dialog.description.text())
+        self.assertEqual(len(window.cells), 1)
+        QTest.mouseClick(dialog.insert, Qt.MouseButton.LeftButton)
+        self.app.processEvents()
+        example = window.active
+        self.assertEqual(cell.cell.text, source)
+        self.assertEqual(example.cell.text, entry.example)
+        self.assertIsNone(example.cell.output)
+        QTest.keyClick(example.editor, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+        self.wait_for_engine()
+        self.assertEqual(example.cell.output.expression, "2")
+
     def test_math_templates_cursor_slots_and_native_undo(self):
         window = self.window
         editor = window.cells[0].editor
-        fraction = next(action for action in window.template_actions if action.text() == "분수")
+        fraction = next(action for action in window.template_actions if action.text() == tr("분수"))
         editor.setPlainText("x+1")
         editor.selectAll()
         fraction.trigger()
@@ -446,11 +510,11 @@ class NotebookTests(unittest.TestCase):
         window.run([3])
         self.wait_for_engine()
         self.assertEqual(failed.output_caption.text(), "Out[3]")
-        self.assertEqual(failed.state.text(), "오류")
+        self.assertEqual(failed.state.text(), tr("오류"))
         window.run_all()
         self.wait_for_engine()
         self.assertEqual([w.execution_number for w in window.cells], [1, None, 2, 3])
-        self.assertEqual(note.select_button.text(), "텍스트")
+        self.assertEqual(note.select_button.text(), tr("텍스트"))
         window.select_cell(last)
         QTest.qWait(300)
         self.assertIsNone(window.preview_panel)
@@ -907,11 +971,11 @@ window.close()
             self.wait_for_engine()
             self.assertEqual([widget.cell for widget in window.cells], expected)
             self.assertEqual(window.cells[1].cell.output.expression, "25")
-            self.assertIn("저장 결과", window.cells[1].state.text())
+            self.assertEqual(window.cells[1].state.text(), tr("세션 재평가 결과 다름 · 저장 결과"))
             self.assertEqual(window.cells[1].output_caption.text(), "Out[]")
             self.assertTrue(window.cells[2].cell.plot_ready)
             self.assertIsNone(window.cells[2].plot_widget)
-            self.assertEqual(window.cells[2].state.text(), "그래프 복원 오류")
+            self.assertEqual(window.cells[2].state.text(), tr("그래프 복원 오류"))
             self.assertEqual(window.cells[2].execution_number, None)
             self.assertFalse(window.dirty)
             self.assertEqual(len(window.session.history), 2)
