@@ -37,6 +37,7 @@ OPTION_PAGES = {
     "Axes": ("Axes",),
     "Grid": ("GridLines",),
     "PlotLegends": ("PlotLegends",),
+    "PlotStyle": ("PlotStyle", "Directive", "AbsoluteThickness"),
     "LineColor": ("PlotStyle", "Directive"),
     "LineStyle": ("PlotStyle", "ContourStyle", "Dashing"),
     "LineWidth": ("PlotStyle", "AbsoluteThickness", "Thickness"),

@@ -157,6 +157,21 @@ git config --local core.hooksPath .githooks
 
 기존 공개 커밋을 되돌릴 때는 `git revert <commit>`을 사용한다. 기능 커밋 이력을 유지하며, 검증 완료 마일스톤에는 Git 태그를 부여한다. 강제 푸시로 공유 이력을 재작성하지 않는다.
 
+## 공식 명령 문법 대조
+
+WU-09는 개발용 `tools/wolfram_reference.py`를 관리한다. Python 3.10 이상에서 프로젝트 루트에서 실행한다. 앱과 배포 패키지는 이 도구를 호출하지 않는다.
+
+```powershell
+python -B tools/wolfram_reference.py --index
+python -B tools/wolfram_reference.py ParametricPlot3D --form "ParametricPlot3D[{fx,fy,fz},{t,a,b}]"
+python -B tools/wolfram_reference.py Solve --form "Solve[expr,x]" --form "Solve[expr,x,domain]"
+python -B -m unittest discover -s tools -p test_wolfram_reference.py -q
+```
+
+`--index`는 앱 카탈로그와 옵션에 대응하는 공식 참조 URL 후보를 중복 없이 출력한다. 참조 문서를 직접 확인한 후 지원하려는 호출 구조만 `--form`으로 기입한다. 별도 사용 권한이 있는 로컬 UTF-8 HTML의 표시된 호출 형식은 `--html`로 구조화할 수 있다. 원문을 수집·배포하지 않고 [Wolfram 이용 조건](https://www.wolfram.com/legal/terms/wolfram/)을 따른다. 공식 웹사이트, 사용자 문서 또는 앱에서 자동으로 네트워크 요청을 보내지 않는다.
+
+도구는 인수의 종류와 목록 구조, 공식 URL, 검토일, 수동 지정한 참조 버전을 JSON으로 출력한다. 형태가 같아도 기본값·정의역·옵션·실행 결과가 다를 수 있으므로 초기 상태는 미검증이다. WU-07 및 WU-08이 별도 재현식으로 실행하고 WU-04가 [검증 기준](ui-reference.md#10-첫-공개판-문법-호환-조사와-후속-업데이트-분류)에 따라 의미를 대조한다. 향후 앱이 새 명령·옵션을 추가하면 검토 목록과 카탈로그 대조 테스트를 함께 갱신한다.
+
 ## 문서 관리
 
 | 문서 | 기준 내용 |
