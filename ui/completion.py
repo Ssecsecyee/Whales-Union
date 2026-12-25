@@ -30,7 +30,7 @@ class CompletionEntry:
 COMMAND_HELP = {
     "Expand": ("Expand[expr]", "다항식 전개"),
     "Factor": ("Factor[expr] / Factor[expr,x]", "지정 변수의 다항식 인수분해"),
-    "Solve": ("Solve[eq,x]", "2차 이하 방정식의 실근 (== 또는 = 사용)"),
+    "Solve": ("Solve[eq,x] / Solve[eq,x,Reals]", "2차 이하 방정식의 실근 (== 또는 = 사용)"),
     "D": ("D[expr,x]", "지정 변수로 미분"),
     "Integrate": ("Integrate[expr,x] / Integrate[expr,{x,a,b}]", "부정적분 또는 정적분"),
     "Plot": ("Plot[expr,{x,a,b}]", "2D 함수 그래프 (복수 수식은 목록으로 입력)"),
@@ -154,6 +154,8 @@ def completion_entries(before: str, *, commands: bool = True) -> list[Completion
     """Return context-appropriate entries given source preceding the current word."""
     command = command_name(before) if commands else None
     if command is not None:
+        if _real_domain_slot(before):
+            return [CompletionEntry("Reals", "Reals", COMMAND_HELP["Solve"][1], "value", value="Reals")]
         options = _option_entries(before)
         if options is not None:
             return options
@@ -166,6 +168,10 @@ def completion_entries(before: str, *, commands: bool = True) -> list[Completion
         entries.extend(CompletionEntry(name, *COMMAND_HELP[name], "[", _ADVANCED_STYLE_HELP.get(name, ""))
                        for name in (*COMMAND_ARITIES, *ADVANCED_GRAPH_COMMANDS))
     return entries
+
+
+def _real_domain_slot(before: str) -> bool:
+    return bool(re.fullmatch(r"\s*Solve\s*\[[^,]+,\s*[A-Za-z][A-Za-z0-9_]*\s*,\s*", before))
 
 
 class SyntaxHighlighter(QSyntaxHighlighter):
@@ -268,7 +274,7 @@ class CompletionController(QObject):
             self.dismiss()
             return
         prefix, before, right = self._word()
-        if not prefix and (not self.commands or _option_entries(before) is None):
+        if not prefix and (not self.commands or (_option_entries(before) is None and not _real_domain_slot(before))):
             self.dismiss()
             return
         suffix = _SUFFIX.match(right)[0]
@@ -307,7 +313,8 @@ class CompletionController(QObject):
             return
         name, opening = index.data(_ENTRY_ROLE), index.data(_ENTRY_ROLE + 1)
         prefix, before, right = self._word()
-        if ((not prefix and (opening not in ("->", "value") or _option_entries(before) is None))
+        if ((not prefix and (opening not in ("->", "value")
+                             or (_option_entries(before) is None and not _real_domain_slot(before))))
                 or not name.lower().startswith(prefix.lower())):
             self.dismiss()
             return

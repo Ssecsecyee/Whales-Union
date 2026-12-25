@@ -19,6 +19,10 @@ from plot import COLOR_MAPS, LEGEND_VALUES, LINE_COLORS, LINE_STYLES, PlotStyle
 
 
 class CatalogTests(unittest.TestCase):
+    def test_solve_real_domain_candidate(self):
+        self.assertEqual([entry.name for entry in completion_entries("Solve[x^2==1,x,")], ["Reals"])
+        self.assertIn("Reals", COMMAND_HELP["Solve"][0])
+
     def test_context_and_parser_catalog_agree(self):
         root = completion_entries("")
         commands = {entry.name for entry in root if entry.opening == "["}
