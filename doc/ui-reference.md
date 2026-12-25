@@ -246,3 +246,18 @@ v0.3.0 배포 후보를 확정하기 전에 오프라인 도움말에 공개한 
 | v1.0 이후 확정 범위 | 외적과 외적을 이용한 넓이, 벡터장, 복소수. 기존 [제품 범위](architecture.md#제품-목표)를 따른다. |
 
 배포 전 산출물은 지원 명령·옵션별 대조 결과, 출시 전 수정 목록, 후속 후보별 사례와 선행 작업, 검증한 도움말 예제다. 미확인 동작은 호환으로 판정하지 않는다. 그래프 조작의 상세 재현 절차는 [9절](#9-mathematica-그래프-차이-조사와-개선-계획)을 따른다. [ParametricPlot3D](https://reference.wolfram.com/language/ref/ParametricPlot3D.html), [PlotStyle](https://reference.wolfram.com/language/ref/PlotStyle.html), [PlotLegends](https://reference.wolfram.com/language/ref/PlotLegends.html)
+
+### 10.1 첫 대조 결과
+
+기준 `d36f2de`, Windows Release DLL 및 노트북 세션. 현행 Wolfram 공식 문서의 호출 형태에 맞춰 구성한 96개 입력과 기존 WU 표기 4개를 실행했다. **41개는 실행, 7개는 출력 의미 또는 반환 형식 차이, 48개는 입력 거부·지원 범위·이력 참조 제한**이었다. WU 표기 4개도 실행됐다. 문제를 드러내는 입력을 의도적으로 많이 포함했으므로 전체 호환율로 사용하지 않는다. 시험은 명령 해석·평가 결과를 중심으로 했다. Mathematica 실앱 대조와 [11.3 보관 문서](https://reference.wolfram.com/legacy/language/v11.3/) 확인은 대기 상태다.
+
+| 조사 대상 | Whales Union에서 확인한 동작 | 공개판 판단 제안 |
+|---|---|---|
+| 그래프 기본 및 옵션 | 6종 기본형과 `Axes->False` 각각 실행. 6종 모두 `PlotRange->All` 거부. `ParametricPlot3D[{Cos[t],Sin[t],t/(2*Pi)},{t,0,10*Pi}]`는 5회 감기는 나선이지만 `PlotStyle->Directive[Blue,AbsoluteThickness[3]]` 추가 시 거부 | 첫 단계로 기존 선 색·두께에 대응하는 [PlotStyle](https://reference.wolfram.com/language/ref/PlotStyle.html)과 [AbsoluteThickness](https://reference.wolfram.com/language/ref/AbsoluteThickness.html) 해석 검증. 기존 `LineColor`, `LineWidth` 문서도 회귀 검사 |
+| 범례 | 복수 곡선 `Plot[{Sin[x],Cos[x]},{x,0,Pi}]`에서 기본·`PlotLegends->None`·`Automatic` 모두 범례 2개. 단일 곡선의 `None`은 범례 0개 | 첫 공개 전 수정 권장. [기본값과 명시적 None](https://reference.wolfram.com/language/ref/Plot.html)은 숨김, Automatic은 표시. 나선 기본·WU 스타일 및 범례 4건은 Qt 렌더링과 저장·재열기까지 확인 |
+| 방정식 | `Solve[x^2==1,x]`는 두 실근을 규칙 목록 대신 근 목록으로 출력. `Solve[x^2+1==0,x]`는 실근 없음. `Reals`를 명시한 3인수 호출 거부 | [Solve](https://reference.wolfram.com/language/ref/Solve.html)의 기본 복소수 해석과 차이가 있다. 첫 공개 전 실근 전용 안내와 명시적 실수 인수 처리를 검토하고, 복소수 연산은 기존 제품 일정에 따른다 |
+| 대수·미적분 | 전개·이차식 인수분해, 기본 미분과 정적분 성공. `D[x^3,{x,2}]`, `D[x*y,x]`, `Factor[x^3-1]` 거부. `Integrate[1/x,x]`는 실수 조건 `x != 0`과 `log(abs(x))` 출력 | 고계미분 문법과 다변수·고차 엔진 확장을 구분한다. 실수 적분의 정의역 명시를 유지한다. [D](https://reference.wolfram.com/language/ref/D.html), [Factor](https://reference.wolfram.com/language/ref/Factor.html), [Integrate](https://reference.wolfram.com/language/ref/Integrate.html) |
+| 정의·출력 참조 | 새 문서에서 `f[x_]:=x^3` → `D[f[x],x]` → `Plot[Out[2],{x,-2,2}]` → `%` → `Out[3]` 순으로 실행. 정의 본문이 출력되고 그래프 다음 `%`는 `3*x^2`를 반환하며 `Out[3]`은 거부된다. 별도 숫자 이력에서 `%`와 양수 `Out[n]`은 실행 | 직전 그래프 대신 과거 수식을 조용히 참조하는 동작은 공개 전 우선 검토. 그래프 객체 참조를 지원하기 전에는 제한을 설명하고 이력 의미를 명시한다. [Out](https://reference.wolfram.com/language/ref/Out.html), [SetDelayed](https://reference.wolfram.com/language/ref/SetDelayed.html) |
+| 표시·합성 | [GraphicsRow](https://reference.wolfram.com/language/ref/GraphicsRow.html)는 나란히 배치 성공. 복수 3D 매개곡선, 2매개변수 곡면, [Show](https://reference.wolfram.com/language/ref/Show.html) 합성은 거부 | 후속 후보. 한 축에 여러 곡선을 표시하려면 공통 좌표계·곡선 목록부터 구현하고, 곡면 표본과 그래픽 객체 합성은 각각 독립 검증 |
+
+재시험 때는 소스 입력을 고정하고, 각 세션 예제는 실행 이력이 빈 문서에서 시작한다. 그래프는 대표 표본과 축·범례의 실제 표시 상태를 확인한다. 앱에서 실행된 입력도 Wolfram과 같은 표현·정밀도·스타일을 보장하는 것으로 해석하지 않는다.
