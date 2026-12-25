@@ -16,10 +16,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import Qt, QElapsedTimer, QSettings
 from PySide6.QtGui import QFont, QInputMethodEvent, QTextCursor
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QToolButton
+from PySide6.QtWidgets import QApplication, QLabel, QToolButton
 
 from main import NotebookWindow, math_html
-from notebook import Cell, CellGroup, load, load_document
+from notebook import Cell, CellGroup, Output, load, load_document
 from formula import FormulaLabel, to_mathtext
 from editor import TEMPLATES
 from completion import CompletionController
@@ -89,6 +89,60 @@ class NotebookTests(unittest.TestCase):
                 set_language("en")
                 window.dirty = False
                 window.close()
+
+    def test_diagnostic_code_and_copy_round_trip(self):
+        window = self.window
+        window.reset_document([Cell(text=s) for s in
+                               ("1/0", "Sin[", "Solve[x^2+1==0,x]", "Integrate[1/x,{x,-1,1}]")])
+        window.run_all()
+        self.wait_for_engine()
+        first, bracket, solve, interval = window.cells
+        self.assertEqual(first.cell.output.status, "ENGINE_ERROR")
+        self.assertIn("WU-E201", first.findChild(QLabel, "error").text())
+        self.assertIn("WU-E101", bracket.findChild(QLabel, "error").text())
+        self.assertIn("WU-E203", interval.findChild(QLabel, "error").text())
+        self.assertIsNone(solve.findChild(QToolButton, "copyDiagnostic"))
+        self.assertEqual(solve.cell.output.status, "NO_REAL_ROOTS")
+        self.assertTrue(any("Complex roots" in message.text() for message in solve.findChildren(QLabel)))
+        first.findChild(QToolButton, "copyDiagnostic").click()
+        copied = QApplication.clipboard().text()
+        self.assertIn("WU-E201 [ENGINE_ERROR]", copied)
+        self.assertIn(first.cell.output.error, copied)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "diagnostic.wun"
+            self.assertTrue(window.write_path(path))
+            self.assertTrue(window.open_path(path))
+            self.wait_for_engine()
+            self.assertIn("WU-E201", window.cells[0].findChild(QLabel, "error").text())
+
+    def test_bilingual_diagnostic_hints_and_internal_error(self):
+        from diagnostics import cell_diagnostic
+        before = current_language()
+        try:
+            for language, hint in (("ko", "분모"), ("en", "denominator")):
+                set_language(language)
+                code, message = cell_diagnostic("ENGINE_ERROR", "Division by zero")
+                self.assertEqual(code, "WU-E201")
+                self.assertIn(hint, message)
+                for status, reason, expected in (
+                        ("INVALID_REQUEST", "그래프는 스칼라 수식으로 참조할 수 없습니다.", "WU-E102"),
+                        ("INVALID_REQUEST", "지원하는 그래프 옵션을 이름->값 형식으로 입력하세요.", "WU-E103"),
+                        ("ENGINE_ERROR", "syntax error", "WU-E101"),
+                        ("ENGINE_ERROR", "Invalid real domain: -1 > 0", "WU-E202"),
+                        ("ENGINE_ERROR", "Polynomial degree greater than two is unsupported", "WU-E204"),
+                        ("ENGINE_ERROR", "Unsupported integration rule for: f", "WU-E205"),
+                        ("INTERNAL_ERROR", "internal exception", "WU-E300")):
+                    key, message = cell_diagnostic(status, reason)
+                    self.assertEqual(key, expected)
+                    self.assertTrue(message)
+                    self.assertNotIn("internal exception", message)
+            widget = self.window.cells[0]
+            widget.render_output(restoration_error=Output("INTERNAL_ERROR", error="<b>internal</b>"))
+            self.assertIn("WU-E300", widget.findChild(QLabel, "error").text())
+            widget.findChild(QToolButton, "copyDiagnostic").click()
+            self.assertIn("<b>internal</b>", QApplication.clipboard().text())
+        finally:
+            set_language(before)
 
     def test_command_help_f1_then_search_insert_and_run(self):
         try:

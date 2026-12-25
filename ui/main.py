@@ -26,6 +26,7 @@ from whales_union import Engine, Operation
 from notebook import Cell, CellGroup, Output, OPERATIONS, PLOT_KINDS, VARIABLE_OPERATIONS, encode, load_document
 from commands import command_name, parse_command, plot_axis_names
 from command_help import CommandHelpDialog, command_at_cursor
+from diagnostics import cell_diagnostic
 from editor import DirectEditor, ExpressionEditor, NotebookTextEdit, STRUCTURE_TEMPLATES, TEMPLATES
 from structured_input import DIRECT_INPUTS, direct_fields
 from formula import FormulaLabel, FormulaRenderer, math_html, to_mathtext
@@ -477,8 +478,17 @@ class CellWidget(QFrame):
         self.output_caption = label(f"Out[{index}]", "outputCaption")
         self.output_layout.addWidget(self.output_caption)
         if is_error:
-            fallback = "입력을 확인하세요." if output.status == "INVALID_REQUEST" else "계산할 수 없습니다."
-            self.output_layout.addWidget(label(diagnostic(output.error or output.status, fallback), "error"))
+            code, message = cell_diagnostic(output.status, output.error)
+            self.output_layout.addWidget(label(f"{code} · {message}", "error"))
+            copy = QToolButton()
+            copy.setObjectName("copyDiagnostic")
+            copy.setText(tr("진단 복사"))
+            copy.setAutoRaise(True)
+            detail = f"{code} [{output.status}]\n{message}"
+            if output.error and output.error != message:
+                detail += "\n" + output.error
+            copy.clicked.connect(lambda: QApplication.clipboard().setText(detail))
+            self.output_layout.addWidget(copy, 0, Qt.AlignmentFlag.AlignLeft)
             self.output_box.setVisible(not self.output_collapsed)
             return
         if plot is not None:
@@ -497,10 +507,11 @@ class CellWidget(QFrame):
             self.output_box.setVisible(not self.output_collapsed)
             return
 
-        if output.expression:
+        if output.expression and output.status != "NO_REAL_ROOTS":
             self.output_layout.addWidget(self.formula(output.expression, name="result", points=16))
         if output.status == "NO_REAL_ROOTS":
             self.output_layout.addWidget(label(tr("실수 해가 없습니다.")))
+            self.output_layout.addWidget(label(tr("실수 범위에서만 계산했습니다. 복소수 해는 확인하지 않았습니다."), "muted"))
         elif output.status == "ALL_REAL_NUMBERS":
             self.output_layout.addWidget(label(tr("모든 실수가 해입니다.")))
         if output.roots:
