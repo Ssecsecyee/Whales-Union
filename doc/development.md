@@ -170,6 +170,18 @@ git config --local core.hooksPath .githooks
 
 ### WU-09 오프라인 조사 도구
 
+저장소 스킬 [wu-reference-review](../.agents/skills/wu-reference-review/SKILL.md)가 공식 항목의 의미를 검토한다. `tools/reference_queue.py`는 로컬 도움말·옵션·색상·범례와 [검토 기록](../tools/reference_reviews.json)을 비교한다. 공식 심볼 하나에 여러 WU 표기가 연결된다. 예를 들어 `%`와 `Out`의 이력 사용례가 한 페이지를 공유한다. 결과는 표준 출력에만 쓰며 항목 등록과 실제 검토는 구별한다.
+
+```powershell
+python -B tools/reference_queue.py --report
+python -B tools/reference_queue.py
+python -B tools/reference_queue.py Solve ReplaceAll ReplaceAll --form D "D[expr,{x,n}]"
+python -B tools/reference_queue.py --changed PlotLegends
+python -B -m unittest discover -s tools -q
+```
+
+도움말 서명·예제와 그래프 옵션의 필드·값 유형·적용 그래프 종류가 바뀌면 해당 심볼을 다시 제시한다. 이름이 같아도 새 호출 형식은 독립 검토한다. 형식은 앞뒤 공백을 제외한 표기를 비교하므로 인수 이름을 통일한다. 원격 변경과 카탈로그에 나타나지 않는 구현 변경은 담당이 `--changed`로 지정한다. `--version`은 목표 버전 차이를 표시하며 출력 링크는 현행 문서의 시작점이다. `--inventory`는 로컬 표기만 출력한다. 기존 조사 도구의 `--index`는 참고 후보 전체를 계속 제공한다.
+
 WU-09는 개발용 `tools/wolfram_reference.py`를 관리한다. Python 3.10 이상에서 프로젝트 루트에서 실행한다. 앱과 배포 패키지는 이 도구를 호출하지 않는다.
 
 ```powershell

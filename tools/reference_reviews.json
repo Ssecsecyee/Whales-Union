@@ -1,0 +1,586 @@
+{
+  "Abs": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "실수의 크기를 반환한다. WU에서는 그래프·로그 내부만 지원하고 단독 기호 계산은 WU-E205다.",
+    "scope": {
+      "Abs": [
+        "Abs[expr]",
+        "Plot[Abs[x],{x,-1,1}]"
+      ]
+    }
+  },
+  "AbsoluteThickness": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "선 두께의 절대 단위는 포인트다. WU AbsoluteThickness는 0.5~4의 리터럴을 받는다."
+  },
+  "ArcCos": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "실수 [-1,1]에서 주값을 라디안으로 반환한다.",
+    "scope": {
+      "ArcCos": [
+        "ArcCos[expr]",
+        "ArcCos[1]"
+      ]
+    }
+  },
+  "ArcSin": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "실수 [-1,1]에서 주값을 라디안으로 반환한다.",
+    "scope": {
+      "ArcSin": [
+        "ArcSin[expr]",
+        "ArcSin[0]"
+      ]
+    }
+  },
+  "ArcTan": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "실수 하나에서 주값을 라디안으로 반환한다. 두 인수 사분면 형식은 별도다.",
+    "scope": {
+      "ArcTan": [
+        "ArcTan[expr]",
+        "ArcTan[0]"
+      ]
+    }
+  },
+  "Automatic": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "자동 선택을 요청한다. WU Plot 범례는 식을 라벨로 표시한다. 복수선 라벨의 내용은 별도 범위다.",
+    "scope": {
+      "LEGEND_VALUES": "PlotLegends"
+    }
+  },
+  "Axes": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "불리언으로 축 표시를 조정한다. WU 그래프에서 공통으로 사용한다.",
+    "scope": {
+      "Axes": [
+        "axes",
+        "boolean",
+        [
+          "contour",
+          "density",
+          "parametric2d",
+          "parametric3d",
+          "plot2d",
+          "plot3d"
+        ]
+      ]
+    }
+  },
+  "BarLegend": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "색상과 값 범위를 연결하는 범례다. WU ColorBar는 색상표 표시 여부만 제어한다."
+  },
+  "Blue": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "곡선의 파랑 지시어. WU는 자체 팔레트로 표시한다. 색상 이름만 대응하며 RGB 값은 별도다.",
+    "scope": {
+      "LINE_COLORS": "#3478bf"
+    }
+  },
+  "ColorFunction": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "WU ColorMap은 미리 정한 팔레트 문자열을 받는다. 임의 색상 함수는 별도 범위다.",
+    "scope": {
+      "ColorMap": [
+        "colormap",
+        "string",
+        [
+          "contour",
+          "density",
+          "plot3d"
+        ]
+      ]
+    }
+  },
+  "ContourPlot": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "두 변수 실수장의 같은 값 위치를 등고선으로 그린다. 선 수는 WU Levels로 지정한다.",
+    "scope": {
+      "ContourPlot": [
+        "ContourPlot[expr,{x,a,b},{y,c,d},…]",
+        "ContourPlot[x^2+y^2,{x,-2,2},{y,-2,2},Levels->8]"
+      ]
+    }
+  },
+  "ContourStyle": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "등고선 지시어 비교 근거다. WU는 LineStyle·LineWidth로 선 모양과 폭을 제어한다."
+  },
+  "Contours": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "WU Levels는 3~64의 정수다. 공식 등간격 개수와 실제 선택한 등고선 수를 구분한다.",
+    "scope": {
+      "Levels": [
+        "levels",
+        "integer",
+        [
+          "contour"
+        ]
+      ]
+    }
+  },
+  "Cos": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "라디안 실수 하나를 코사인값으로 바꾼다.",
+    "scope": {
+      "Cos": [
+        "Cos[expr]",
+        "Cos[Pi]"
+      ]
+    }
+  },
+  "D": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "수식과 변수에서 1차 도함수 식을 돌려준다. 고계 인수는 지원 범위 밖이다. 스칼라 이력에서 Plot으로 전달한다.",
+    "scope": {
+      "D": [
+        "D[expr,x]",
+        "D[Sin[x],x]"
+      ]
+    }
+  },
+  "Dashing": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "점선 간격을 정하는 지시어다. WU LineStyle은 이름이 정해진 선 모양만 선택한다."
+  },
+  "DensityPlot": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "두 변수의 실수 함숫값을 평면의 색으로 표현한다. WU 색상표 이름은 자체 목록이다.",
+    "scope": {
+      "DensityPlot": [
+        "DensityPlot[expr,{x,a,b},{y,c,d},…]",
+        "DensityPlot[x*y,{x,-1,1},{y,-1,1},ColorMap->\"plasma\",ColorBar->True]"
+      ]
+    }
+  },
+  "Directive": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "그래픽 속성을 묶는다. WU는 지정 색과 AbsoluteThickness 두 항목을 순서대로 받는다."
+  },
+  "E": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "자연지수의 밑. Log[E]의 기대값은 1이다."
+  },
+  "Exp": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "실수 입력의 자연지수. 결과를 식 또는 그래프에 사용한다.",
+    "scope": {
+      "Exp": [
+        "Exp[expr]",
+        "Exp[0]"
+      ]
+    }
+  },
+  "Expand": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "다항식의 곱과 거듭제곱을 전개한 식을 돌려준다. 기본 단일 식만 대조했다.",
+    "scope": {
+      "Expand": [
+        "Expand[expr]",
+        "Expand[(x+1)^2]"
+      ]
+    }
+  },
+  "Factor": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "유리수 계수 2차 이하 단변수 식을 곱으로 바꾼다. 두 번째 변수 지정은 WU 확장이다.",
+    "scope": {
+      "Factor": [
+        "Factor[expr] / Factor[expr,x]",
+        "Factor[x^2-1]"
+      ]
+    }
+  },
+  "GraphicsRow": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "그래프를 한 줄에 2~6개 배치한다. WU에서는 목록 입력도 묶음으로 표시한다.",
+    "scope": {
+      "GraphicsRow": [
+        "GraphicsRow[{g1,g2,…}] / {g1,g2,…}",
+        "GraphicsRow[{Plot[Sin[x],{x,0,Pi}],DensityPlot[x*y,{x,-1,1},{y,-1,1}]}]"
+      ]
+    }
+  },
+  "Gray": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "곡선의 회색 지시어. WU는 자체 팔레트로 표시한다. 색상 이름만 대응하며 RGB 값은 별도다.",
+    "scope": {
+      "LINE_COLORS": "#808b96"
+    }
+  },
+  "Green": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "곡선의 초록 지시어. WU는 자체 팔레트로 표시한다. 색상 이름만 대응하며 RGB 값은 별도다.",
+    "scope": {
+      "LINE_COLORS": "#29966c"
+    }
+  },
+  "GridLines": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "WU Grid는 불리언 격자 토글이다. 공식 위치 지정 목록과 값 문법을 공유하지 않는다.",
+    "scope": {
+      "Grid": [
+        "grid",
+        "boolean",
+        [
+          "contour",
+          "density",
+          "parametric2d",
+          "parametric3d",
+          "plot2d",
+          "plot3d"
+        ]
+      ]
+    }
+  },
+  "Integrate": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "원시함수 또는 유한 구간 정적분 결과를 반환한다. 실수와 연속성 조건을 확인하고 정의역 조건을 유지한다.",
+    "scope": {
+      "Integrate": [
+        "Integrate[expr,x] / Integrate[expr,{x,a,b}]",
+        "Integrate[Sin[x],{x,0,Pi}]"
+      ]
+    }
+  },
+  "Log": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "양수의 자연로그. 밑을 별도 지정하는 형식은 범위 밖이다.",
+    "scope": {
+      "Log": [
+        "Log[expr]",
+        "Log[E]"
+      ]
+    }
+  },
+  "MessageName": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "메시지는 Symbol::tag 형태다. WU 화면의 WU-E 계열은 자체 진단이며 일대일 대응은 미확인이다."
+  },
+  "None": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "해당 장식을 표시하지 않는다. WU Plot 범례 기본값이다.",
+    "scope": {
+      "LEGEND_VALUES": "PlotLegends"
+    }
+  },
+  "Orange": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "곡선의 주황 지시어. WU는 자체 팔레트로 표시한다. 색상 이름만 대응하며 RGB 값은 별도다.",
+    "scope": {
+      "LINE_COLORS": "#e68a32"
+    }
+  },
+  "Out": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "%, Out[n], Out[-n]으로 스칼라를 참조한다. WU는 그래프·오류·정의 뒤에 이전 스칼라로 건너뛰지 않고 WU-E102를 표시한다.",
+    "scope": {
+      "%": [
+        "%",
+        "%^2"
+      ],
+      "Out": [
+        "Out[n]",
+        "Out[1]^2"
+      ]
+    }
+  },
+  "ParametricPlot": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "한 매개변수에서 좌표 쌍을 계산해 한 평면 곡선을 그린다. 두 매개변수 영역은 별도 범위다.",
+    "scope": {
+      "ParametricPlot": [
+        "ParametricPlot[{fx,fy},{t,a,b},…]",
+        "ParametricPlot[{Cos[t],Sin[t]},{t,0,2*Pi},PlotStyle->Blue]"
+      ]
+    }
+  },
+  "ParametricPlot3D": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "한 매개변수에서 좌표 세 개를 계산해 한 공간 곡선을 그린다. 여러 곡선과 두 매개변수 곡면은 별도 범위다.",
+    "scope": {
+      "ParametricPlot3D": [
+        "ParametricPlot3D[{fx,fy,fz},{t,a,b},…]",
+        "ParametricPlot3D[{Cos[t],Sin[t],t/(2*Pi)},{t,0,10*Pi},PlotStyle->Directive[Blue,AbsoluteThickness[3]]]"
+      ]
+    }
+  },
+  "Pattern": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "정의 좌변의 이름 붙은 빈 패턴을 매개변수로 사용한다. 일반 패턴 매칭까지 확장하지 않는다."
+  },
+  "Pi": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "원주율. 그래프의 구간과 삼각함수의 입력에 사용한다."
+  },
+  "Plot": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "실수 식 한 개 또는 최대 여덟 개를 하나의 좌표계에 표본화한다. 이력의 식을 받아 그래프를 만들며 그래프는 스칼라가 아니다.",
+    "scope": {
+      "Plot": [
+        "Plot[expr,{x,a,b},…] / Plot[{f,g,…},{x,a,b},…]",
+        "Plot[{Sin[x],Cos[x]},{x,0,Pi},PlotLegends->Automatic]"
+      ]
+    }
+  },
+  "Plot3D": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "두 변수와 두 구간에서 단일 실수 높이장을 표본화한다. 출력은 회전 가능한 곡면이다.",
+    "scope": {
+      "Plot3D": [
+        "Plot3D[expr,{x,a,b},{y,c,d},…]",
+        "Plot3D[Sin[x]*Cos[y],{x,-3,3},{y,-3,3}]"
+      ]
+    }
+  },
+  "PlotLegends": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "2D Plot의 None과 Automatic을 지원한다. ColorBar는 필드 그래프의 별도 WU 불리언이다.",
+    "scope": {
+      "ColorBar": [
+        "colorbar",
+        "boolean",
+        [
+          "contour",
+          "density",
+          "plot3d"
+        ]
+      ],
+      "PlotLegends": [
+        "legends",
+        "legend",
+        [
+          "plot2d"
+        ]
+      ]
+    }
+  },
+  "PlotStyle": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "한 색 또는 색과 두께의 합성 지시어를 곡선 전체에 적용한다. LineColor·LineStyle·LineWidth는 WU 표기다.",
+    "scope": {
+      "LineColor": [
+        "line_color",
+        "string",
+        [
+          "parametric2d",
+          "parametric3d",
+          "plot2d"
+        ]
+      ],
+      "LineStyle": [
+        "line_style",
+        "string",
+        [
+          "contour",
+          "parametric2d",
+          "parametric3d",
+          "plot2d"
+        ]
+      ],
+      "LineWidth": [
+        "line_width",
+        "decimal",
+        [
+          "contour",
+          "parametric2d",
+          "parametric3d",
+          "plot2d"
+        ]
+      ],
+      "PlotStyle": [
+        "line_color",
+        "directive",
+        [
+          "parametric2d",
+          "parametric3d",
+          "plot2d"
+        ]
+      ]
+    }
+  },
+  "Purple": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "곡선의 보라 지시어. WU는 자체 팔레트로 표시한다. 색상 이름만 대응하며 RGB 값은 별도다.",
+    "scope": {
+      "LINE_COLORS": "#9467bd"
+    }
+  },
+  "Reals": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "실수 집합. Solve의 세 번째 인수로 지정하며 WU는 생략해도 실근만 구한다."
+  },
+  "Red": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "곡선의 빨강 지시어. WU는 자체 팔레트로 표시한다. 색상 이름만 대응하며 RGB 값은 별도다.",
+    "scope": {
+      "LINE_COLORS": "#d34f55"
+    }
+  },
+  "Set": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "변수에 평가 결과를 저장하고 그 값을 돌려준다. 다음 셀에서 이름으로 참조한다.",
+    "scope": {
+      "Assignment": [
+        "name = expr",
+        "a=5"
+      ]
+    }
+  },
+  "SetDelayed": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "호출 시 본문을 해석한다. 공식 성공 반환은 Null, WU는 본문을 표시한다. f(x)= 표기는 WU 별칭이다.",
+    "scope": {
+      "Function definition": [
+        "f[x_]:=expr / f(x)=expr",
+        "f[x_]:=x^2+1"
+      ]
+    }
+  },
+  "Sin": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "라디안 실수 하나를 사인값으로 바꾼다.",
+    "scope": {
+      "Sin": [
+        "Sin[expr]",
+        "Sin[Pi/2]"
+      ]
+    }
+  },
+  "Solve": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "일변수 2차 이하 실근 목록. 공식 등식 기본 범위는 복소수까지이고 결과는 치환 규칙 목록이다. WU 해 목록은 스칼라 이력에 대입할 수 없다.",
+    "scope": {
+      "Solve": [
+        "Solve[lhs==rhs,x] / Solve[lhs==rhs,x,Reals]",
+        "Solve[x^2==1,x,Reals]"
+      ]
+    }
+  },
+  "Sqrt": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "음이 아닌 실수의 주제곱근. 음수의 복소수 결과 대신 WU-E202로 제한한다.",
+    "scope": {
+      "Sqrt": [
+        "Sqrt[expr]",
+        "Sqrt[9]"
+      ]
+    }
+  },
+  "Tan": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "라디안 실수의 탄젠트. 홀수 배 반직각의 특이점 처리는 별도 검증한다.",
+    "scope": {
+      "Tan": [
+        "Tan[expr]",
+        "Tan[Pi/4]"
+      ]
+    }
+  },
+  "Thickness": {
+    "version": "current",
+    "reviewed": "2026-12-26",
+    "section": "Usage / Details",
+    "summary": "그래프의 폭에 대한 비율이다. WU LineWidth의 절대 포인트와 단위가 다르다."
+  }
+}
