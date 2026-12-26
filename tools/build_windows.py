@@ -1,6 +1,7 @@
 """Build a portable Windows x64 Whales Union bundle."""
 
 import argparse
+import os
 import platform
 import re
 import shutil
@@ -85,6 +86,13 @@ def main():
     work.mkdir(parents=True, exist_ok=True)
     resource = work / "version.txt"
     resource.write_text(version_resource(version), encoding="utf-8")
+    # PyInstaller resolves binary dependencies through PATH. An inherited Conda
+    # path can substitute its ICU for the Windows ICU expected by the Qt wheel.
+    environment = os.environ.copy()
+    windows = Path(os.environ["SystemRoot"])
+    environment["PATH"] = os.pathsep.join(map(str, (
+        Path(sys.executable).parent, Path(sys.base_prefix), windows / "System32", windows,
+    )))
     subprocess.run(
         [
             sys.executable, "-m", "PyInstaller", "--noconfirm", "--onedir",
@@ -101,8 +109,11 @@ def main():
         ],
         cwd=ROOT,
         check=True,
+        env=environment,
     )
     app = output / NAME
+    if any(app.rglob("icuuc.dll")):
+        parser.error("Unexpected private ICU DLL. Qt requires the Windows ICU provider.")
     copy_notices(app / "licenses", notices)
     for example in sorted((ROOT / "ui" / "examples").glob("*.wun")):
         if example.is_file():
