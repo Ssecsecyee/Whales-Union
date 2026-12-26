@@ -299,3 +299,11 @@ v0.3.0 배포 후보를 확정하기 전에 오프라인 도움말에 공개한 
 | 그래프 옵션 | 직접 대응하는 옵션은 `Axes`의 불리언, 위 표의 `PlotStyle`·`PlotLegends` 지원 일부다. `Grid`, `LineColor`, `LineStyle`, `LineWidth`, `ColorMap`, `ColorBar`, `Levels`는 WU 옵션이다. 대응 기능 참고용 공식 옵션과 값·단위·기본값은 별도다. 예를 들어 `ContourPlot[x+y,{x,0,1},{y,0,1},Levels->4]`의 공식 대응 개념은 `Contours->4`이며 동일한 표본과 눈금을 보장하지 않는다. | [Axes](https://reference.wolfram.com/language/ref/Axes.html), [GridLines](https://reference.wolfram.com/language/ref/GridLines.html), [PlotStyle](https://reference.wolfram.com/language/ref/PlotStyle.html), [ContourStyle](https://reference.wolfram.com/language/ref/ContourStyle.html), [ColorFunction](https://reference.wolfram.com/language/ref/ColorFunction.html), [BarLegend](https://reference.wolfram.com/language/ref/BarLegend.html), [Contours](https://reference.wolfram.com/language/ref/Contours.html) |
 
 현재 Windows Release를 빌드해 `ctest --preset windows-release` 10건과 해당 DLL의 Qt 오프스크린 `python -B -m unittest discover -s ui -q` 123건을 통과했다. 공식 문서 조사 도구 테스트 6건도 통과했다. D6-17B 우선 검증은 잘못된 결과 참조 방지, 실수 전용 `Solve` 범위, `PlotLegends` 입력과 플롯 끝점 오류의 도움말 및 진단이다. 100건 재실행과 첫 배포 승인 판정은 후속으로 진행한다.
+
+### 10.4 첫 공개 범위 회귀 (D6-17B)
+
+10.2의 원본 CSV 100건을 번호와 세션 순서를 유지해 Windows Release DLL 및 Qt 오프스크린 캔버스에서 재실행했다. 변경 전후 모두 스칼라 성공 26, 그래프 32, 그래프 묶음 1, 실근 없음 2, 입력 거부 34, 연산 오류 5건이었다. 성공한 스칼라 식과 100건의 상태·진단 코드에 이전 시험과 같은 결과를 확인했다. 이 집계에는 의도된 범위 밖 입력과 WU 전용 문법이 포함된다.
+
+- 단일 `PlotStyle` 지시어가 모든 곡선에 적용되도록 수정했다. `Plot[{x,x^2},{x,0,1},PlotStyle->Red]`에서 두 선이 모두 빨간색이다. 옵션 생략 또는 기존 `LineColor`의 색 순환을 유지했다. [PlotStyle · Details](https://reference.wolfram.com/language/ref/PlotStyle.html)
+- `PlotLegends->"Expressions"`는 선택 가능한 WU 값 `None`과 `Automatic`을 안내하는 WU-E103으로 분류한다. `Plot[x,{x,0,Automatic}]`은 실수 상수식이 필요한 끝점을 WU-E104로 안내한다. 두 코드는 WU 자체 진단이다. [PlotLegends · Details](https://reference.wolfram.com/language/ref/PlotLegends.html), [General::plln · Details](https://reference.wolfram.com/language/ref/message/General/plln.html)
+- 그래프·실패 결과를 이전 스칼라로 건너뛰지 않는 이력 처리와 성공한 절대 번호 참조, `Solve[…,Reals]`의 실근 결과와 복소수 미지원 안내를 확인했다. 기존 지원 범위에서 새로 확인된 연산 오답·실행 중단은 없다. [Out](https://reference.wolfram.com/language/ref/Out.html), [Solve](https://reference.wolfram.com/language/ref/Solve.html)

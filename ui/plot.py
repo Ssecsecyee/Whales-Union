@@ -51,6 +51,7 @@ class PlotStyle:
     colorbar: bool = False
     levels: int = 12
     legends: str = "None"
+    uniform_color: bool = False
 
     def __post_init__(self):
         if self.colormap not in COLOR_MAPS:
@@ -67,6 +68,8 @@ class PlotStyle:
             raise ValueError("등고선 수는 3에서 64 사이의 정수여야 합니다.")
         if self.legends not in LEGEND_VALUES:
             raise ValueError("범례 설정은 None 또는 Automatic이어야 합니다.")
+        if type(self.uniform_color) is not bool:
+            raise ValueError("그래프 스타일이 올바르지 않습니다.")
 
 
 @dataclass(frozen=True)

@@ -13,6 +13,10 @@ def cell_diagnostic(status: str, source: str) -> tuple[str, str]:
             return "WU-E102", diagnostic(source, "이전 출력을 수식으로 참조할 수 없습니다. 실행 번호와 결과 종류를 확인하세요.")
         if source.startswith(("PlotStyle에는", "선 두께는", "Solve는 실수 범위")):
             return "WU-E103", diagnostic(source, "입력을 확인하세요.")
+        if source == "PlotLegends 옵션의 값 형식을 확인하세요.":
+            return "WU-E103", tr("PlotLegends에는 None 또는 Automatic을 사용하세요.")
+        if source == "그래프 범위에는 실수 상수식을 입력하세요.":
+            return "WU-E104", tr(source)
         if "그래프 옵션" in source or "이 그래프에 사용할 수 없는 옵션" in source:
             return "WU-E103", tr("선택한 명령에서 지원하는 옵션과 값을 F1 도움말에서 확인하세요.")
         if "괄호" in source:

@@ -77,6 +77,29 @@ class AdvancedCanvasTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_explicit_plot_style_colors_all_curves(self):
+        from advanced_commands import parse_advanced_command
+        from plot import LINE_COLORS
+        from plot_widget import PlotWidget
+
+        source = "Plot[{x,x^2},{x,0,1}"
+        for option, expected in (
+            ("", ("blue", "orange")),
+            (',LineColor->"red"', ("red", "purple")),
+            (",PlotStyle->Directive[Red,AbsoluteThickness[3]]", ("red", "red")),
+        ):
+            with self.subTest(option=option):
+                spec = parse_advanced_command(source + option + "]")
+                restored = PlotSpec.from_dict(spec.to_dict())
+                widget = PlotWidget(sample_plot_spec(restored))
+                try:
+                    self.assertEqual(tuple(line.get_color() for line in widget.axes.lines),
+                                     tuple(LINE_COLORS[color] for color in expected))
+                finally:
+                    widget.close()
+                    widget.deleteLater()
+        self.app.processEvents()
+
     def test_curve_navigation_and_field_style(self):
         from matplotlib.backend_bases import MouseEvent
         from plot_widget import PlotWidget

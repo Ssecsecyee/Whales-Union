@@ -95,7 +95,8 @@ class PlotWidget(QWidget):
                 colors = tuple(LINE_COLORS.values())
                 first = colors.index(line_options["color"])
                 for index, curve in enumerate(data.curves):
-                    options = dict(line_options, color=colors[(first + index) % len(colors)])
+                    color = line_options["color"] if style.uniform_color else colors[(first + index) % len(colors)]
+                    options = dict(line_options, color=color)
                     if data.curve_labels:
                         options["label"] = data.curve_labels[index]
                     self.axes.plot(data.x, curve, **options)

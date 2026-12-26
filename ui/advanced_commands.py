@@ -89,7 +89,7 @@ def _curve_style(value: str) -> dict:
     raise ValueError("PlotStyle에는 지원 색상 또는 Directive[Blue,AbsoluteThickness[3]] 형식을 입력하세요.")
 
 
-def _plot_style(fields: list[str], plot_kind: str) -> PlotStyle:
+def _plot_style(fields: list[str], plot_kind: str, *, multiple_curves: bool) -> PlotStyle:
     options = {}
     for field in fields:
         match = _OPTION.fullmatch(field)
@@ -104,6 +104,9 @@ def _plot_style(fields: list[str], plot_kind: str) -> PlotStyle:
         if options.keys() & updates.keys():
             raise ValueError(f"그래프 옵션이 중복되었습니다 ({name}).")
         options.update(updates)
+        if name == "PlotStyle" and multiple_curves:
+            # A single Wolfram PlotStyle directive applies to every curve.
+            options["uniform_color"] = True
     return PlotStyle(**options)
 
 
@@ -146,7 +149,8 @@ def parse_advanced_command(source: str) -> PlotSpec | None:
         name, low, high = _range(field)
         ranges.append((name, _plot_bound(low), _plot_bound(high)))
     normalized = tuple(" ".join(_expression(expression).split()) for expression in expressions)
-    spec = PlotSpec(kind, normalized, tuple(ranges), _plot_style(fields[required:], kind))
+    style = _plot_style(fields[required:], kind, multiple_curves=len(expressions) > 1 and curve_list)
+    spec = PlotSpec(kind, normalized, tuple(ranges), style)
 
     # Use the sampler's own allowlist to validate syntax, calls and declared axes.
     # Scalar probe values need not be in the domain; sampling performs domain checks.

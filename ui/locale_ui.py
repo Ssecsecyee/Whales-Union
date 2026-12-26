@@ -233,6 +233,7 @@ _ENGLISH = {
     "Abs는 현재 그래프 또는 Log 안에서만 지원합니다. 예: Plot[Abs[x],{x,-1,1}]": "Use Abs in a graph or inside Log. Try Plot[Abs[x],{x,-1,1}].",
     "Solve는 실수 범위(Reals)만 지원합니다.": "Solve supports only the real domain (Reals).",
     "PlotStyle에는 지원 색상 또는 Directive[Blue,AbsoluteThickness[3]] 형식을 입력하세요.": "Use a supported color or Directive[Blue,AbsoluteThickness[3]] for PlotStyle.",
+    "PlotLegends에는 None 또는 Automatic을 사용하세요.": "Use None or Automatic for PlotLegends.",
     "선 두께는 0.5에서 4 사이여야 합니다.": "Use a line width between 0.5 and 4.",
     "해당 실행 번호의 결과가 없습니다.": "No output exists for that execution number.",
     "그래프는 스칼라 수식으로 참조할 수 없습니다.": "A graph cannot be referenced as a scalar expression.",

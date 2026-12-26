@@ -36,9 +36,9 @@ _COMMANDS = (
                 "원시함수를 구하거나 유한 구간에서 지원하는 정적분을 계산합니다.",
                 "Integrate[Sin[x],{x,0,Pi}]", ("integral", "antiderivative", "적분", "정적분", "부정적분")),
     CommandHelp("Plot", "Plot[expr,{x,a,b},…] / Plot[{f,g,…},{x,a,b},…]",
-                "Plot up to eight real curves on shared axes. PlotLegends->Automatic adds labels. "
+                "Plot up to eight real curves on shared axes. Use PlotLegends->None to hide labels or Automatic to add them. "
                 "PlotStyle->Blue sets the shared line color. LineColor and LineWidth remain available.",
-                "한 좌표축에 실수 곡선을 최대 8개 그립니다. PlotLegends->Automatic은 범례를 표시하고 "
+                "한 좌표축에 실수 곡선을 최대 8개 그립니다. PlotLegends는 None으로 숨기고 Automatic으로 표시합니다. "
                 "PlotStyle->Blue는 공통 선 색을 지정합니다. LineColor와 LineWidth도 지원합니다.",
                 "Plot[{Sin[x],Cos[x]},{x,0,Pi},PlotLegends->Automatic]",
                 ("line plot", "2D graph", "그래프", "복수 곡선", "범례")),

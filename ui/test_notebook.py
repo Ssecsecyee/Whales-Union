@@ -150,17 +150,20 @@ class NotebookTests(unittest.TestCase):
         window.reset_document([Cell(text=source) for source in (
             "7", "Plot[x,{x,0,1}]", "%", "Out[1]", "Solve[x^2+1==0,x,Reals]",
             "Solve[x^2+1==0,x,Complexes]", "Plot[x,{x,0,1},PlotStyle->Pink]",
+            'Plot[x,{x,0,1},PlotLegends->"Expressions"]', "Plot[x,{x,0,Automatic}]",
         )])
         window.run_all()
         self.wait_for_engine()
-        _, plot, previous, scalar, no_roots, unsupported, style = window.cells
+        _, plot, previous, scalar, no_roots, unsupported, style, legend, bound = window.cells
         self.assertTrue(plot.cell.plot_ready)
         self.assertIn("WU-E102", previous.findChild(QLabel, "error").text())
         self.assertEqual(scalar.cell.output.expression, "7")
         self.assertEqual(no_roots.cell.output.status, "NO_REAL_ROOTS")
-        for cell in (unsupported, style):
+        for cell in (unsupported, style, legend):
             self.assertIn("WU-E103", cell.findChild(QLabel, "error").text())
             self.assertEqual(cell.cell.output.status, "INVALID_REQUEST")
+        self.assertIn("WU-E104", bound.findChild(QLabel, "error").text())
+        self.assertEqual(bound.cell.output.status, "INVALID_REQUEST")
 
     def test_command_help_f1_then_search_insert_and_run(self):
         try:
