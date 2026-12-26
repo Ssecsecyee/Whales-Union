@@ -165,6 +165,27 @@ class NotebookTests(unittest.TestCase):
         self.assertIn("WU-E104", bound.findChild(QLabel, "error").text())
         self.assertEqual(bound.cell.output.status, "INVALID_REQUEST")
 
+    def test_graph_rerun_reuses_canvas_until_session_changes_samples(self):
+        window = self.window
+        window.reset_document([Cell(text="a=2"), Cell(text="Plot3D[a*x*y,{x,0,1},{y,0,1}]")])
+        window.run_all()
+        self.wait_for_engine()
+        graph = window.cells[1]
+        plot = graph.plot_widget
+        self.assertIsNotNone(plot)
+        plot.axes.view_init(elev=41, azim=33)
+        window.run_all()
+        self.wait_for_engine()
+        self.assertIs(graph.plot_widget, plot)
+        self.assertEqual((plot.axes.elev, plot.axes.azim), (41, 33))
+        self.assertEqual(graph.rendered_output.z[-1, -1], 2)
+
+        window.cells[0].editor.setPlainText("a=3")
+        window.run_all()
+        self.wait_for_engine()
+        self.assertIsNot(graph.plot_widget, plot)
+        self.assertEqual(graph.rendered_output.z[-1, -1], 3)
+
     def test_command_help_f1_then_search_insert_and_run(self):
         try:
             from help_catalog import search_commands

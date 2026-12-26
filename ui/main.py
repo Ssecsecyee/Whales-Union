@@ -456,7 +456,9 @@ class CellWidget(QFrame):
             output.error or output.status in ("INVALID_REQUEST", "ENGINE_ERROR", "INTERNAL_ERROR")
         )
         self.set_state(tr("오류") if is_error else tr("결과 접힘") if self.output_collapsed and output is not None else "")
-        if output == self.rendered_output:
+        if output == self.rendered_output or (
+            plot is not None and plot.same_rendered_data(self.rendered_output)
+        ):
             return
 
         self.output_box.hide()

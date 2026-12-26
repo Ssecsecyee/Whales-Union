@@ -145,6 +145,22 @@ class PlotData:
     def plot_kind(self) -> str:
         return self.kind or ("plot2d" if self.z is None else "plot3d")
 
+    def same_rendered_data(self, other: object) -> bool:
+        if not isinstance(other, PlotData):
+            return False
+        if (self.plot_kind != other.plot_kind or self.style != other.style
+                or self.axis_names != other.axis_names or self.curve_labels != other.curve_labels
+                or len(self.curves) != len(other.curves)
+                or (self.z is None) != (other.z is None)):
+            return False
+        arrays = (self.x, self.y, *self.curves)
+        previous = (other.x, other.y, *other.curves)
+        if self.z is not None:
+            arrays += (self.z,)
+            previous += (other.z,)
+        return all(np.array_equal(current, old, equal_nan=True)
+                   for current, old in zip(arrays, previous))
+
 
 @dataclass(eq=False)
 class PlotGroup:
@@ -159,6 +175,12 @@ class PlotGroup:
             raise ValueError(f"그래프 묶음에는 2~{MAX_GROUP_PLOTS}개의 그래프가 필요합니다.")
         if self.layout != "row":
             raise ValueError("지원하지 않는 그래프 배치입니다.")
+
+    def same_rendered_data(self, other: object) -> bool:
+        return (isinstance(other, PlotGroup) and self.layout == other.layout
+                and len(self.plots) == len(other.plots)
+                and all(current.same_rendered_data(old)
+                        for current, old in zip(self.plots, other.plots)))
 
 
 def _bounds(lower: str, upper: str, axis: str) -> tuple[float, float]:
