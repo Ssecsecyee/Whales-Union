@@ -2,29 +2,29 @@ name: v0.3.0 Windows offline acceptance
 on:
   push:
     branches: [qa/v0.3.0-offline]
-permissions:
-  contents: write
+permissions: {}
 jobs:
   acceptance:
     runs-on: windows-2022
     timeout-minutes: 12
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - name: Verify exact artifacts from private release draft
         shell: pwsh
+        env:
+          WU_RELEASE_ASSETS: ${{ secrets.WU_V030_ACCEPTANCE_ASSETS }}
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'wu-release-test'
           New-Item -ItemType Directory -Path $root | Out-Null
-          $draft = gh api "repos/$env:GITHUB_REPOSITORY/releases/498031577" | ConvertFrom-Json
-          if ($LASTEXITCODE -or !$draft.draft -or $draft.tag_name -ne 'v0.3.0') { throw 'Expected v0.3.0 draft' }
+          if (!$env:WU_RELEASE_ASSETS) { throw 'Temporary draft links unavailable' }
+          $assets = $env:WU_RELEASE_ASSETS | ConvertFrom-Json
           $files = 'Whales-Union-v0.3.0-windows-x64-SHA256.txt','Whales-Union-v0.3.0-windows-x64-Setup.exe','Whales-Union-v0.3.0-windows-x64.zip'
           foreach ($file in $files) {
-            $asset = $draft.assets | Where-Object name -eq $file
+            $asset = $assets | Where-Object name -eq $file
             if (!$asset) { throw "Missing $file" }
+            Write-Host "::add-mask::$($asset.url)"
             $out = Join-Path $root $file
-            gh api -H 'Accept: application/octet-stream' "repos/$env:GITHUB_REPOSITORY/releases/assets/$($asset.id)" > $out
-            if ($LASTEXITCODE -or ('sha256:' + (Get-FileHash -LiteralPath $out).Hash) -ne $asset.digest) { throw "SHA-256 mismatch for $file" }
+            Invoke-WebRequest -Uri $asset.url -OutFile $out -TimeoutSec 90
+            if (('sha256:' + (Get-FileHash -LiteralPath $out).Hash) -ne $asset.digest) { throw "SHA-256 mismatch for $file" }
             Write-Host "$file $($asset.digest)"
           }
           $expected = Get-Content -LiteralPath (Join-Path $root $files[0])
@@ -61,6 +61,31 @@ jobs:
           }
           $env:PATH = "$env:WINDIR\System32;$env:WINDIR"
           $env:QT_QPA_PLATFORM = 'windows'
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Collections.Generic;
+          using System.Runtime.InteropServices;
+          using System.Text;
+          public static class NotebookWindows {
+              private delegate bool Visit(IntPtr window, IntPtr unused);
+              [DllImport("user32.dll")] private static extern bool EnumWindows(Visit visit, IntPtr unused);
+              [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+              [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder title, int capacity);
+              public static string Titles(int process) {
+                  var titles = new List<string>();
+                  EnumWindows((window, unused) => {
+                      uint owner;
+                      GetWindowThreadProcessId(window, out owner);
+                      if (owner == (uint)process) {
+                          var text = new StringBuilder(1024);
+                          if (GetWindowText(window, text, text.Capacity) > 0) titles.Add(text.ToString());
+                      }
+                      return true;
+                  }, IntPtr.Zero);
+                  return String.Join(" | ", titles);
+              }
+          }
+          '@
           function Assert-Notebook($launcher, $examples) {
             if ((Get-Item -LiteralPath $launcher).VersionInfo.ProductVersion -ne '0.3.0') { throw 'Wrong app version' }
             foreach ($name in '_internal\whales_union\whales_union_api.dll','_internal\PySide6\plugins\platforms\qwindows.dll','_internal\PySide6\translations\qtbase_ko.qm') {
@@ -74,7 +99,7 @@ jobs:
                 Start-Sleep -Milliseconds 400
                 $p.Refresh()
                 if ($p.HasExited) { throw "Application exited early: $($p.ExitCode)" }
-                $title = $p.MainWindowTitle
+                $title = [NotebookWindows]::Titles($p.Id)
                 if ($title -match 'Unhandled exception|Failed to execute') { throw $title }
               } until ($title -match 'Whales Union' -or [DateTime]::UtcNow -ge $limit)
               if ($title -notmatch 'session-graphs.*Whales Union|Whales Union.*session-graphs') {
