@@ -4,7 +4,9 @@
 
 ## Windows 앱
 
-Windows x64 배포 ZIP을 풀고 폴더 안의 `Whales Union.exe`를 실행한다. `graphs.wun` 또는 `session-graphs.wun`을 열고 `Ctrl+Shift+Enter`를 누르면 수식 계산과 시각화를 시험할 수 있다. 세션 예제에는 변수·함수 정의, 이전 결과 참조, 매개변수 곡선, 밀도·등고선 그래프가 포함된다. [노트북 사용 안내](doc/ui.md)와 [Windows 패키징 절차](doc/development.md#windows-x64-데스크톱-패키징)를 참고한다.
+Windows x64 설치 파일 `Whales-Union-v<버전>-windows-x64-Setup.exe`를 실행하고 시작 메뉴에서 **Whales Union**을 연다. 설치 없이 실행하려면 포터블 ZIP을 풀고 `Whales Union.exe`를 실행한다. 설치판 제거는 Windows 설정의 **설치된 앱**에서 할 수 있다.
+
+도움말에 있는 `graphs.wun` 또는 `session-graphs.wun` 예제를 열고 `Ctrl+Shift+Enter`를 누르면 계산과 그래프를 시험할 수 있다. [노트북 사용 안내](doc/ui.md)와 [Windows 패키징 절차](doc/development.md#windows-x64-데스크톱-패키징)를 참고한다.
 
 ## 시작하기
 

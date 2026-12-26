@@ -46,7 +46,7 @@ Mathematica의 노트북 중심 작업 흐름과 조작 방식을 기준으로 W
 
 일반 입력 셀의 그래프 명령으로 2D 함수와 3D 곡면, 2D·3D 매개변수 곡선, 밀도·등고선 그래프를 실행한다. 그래프의 실수 표본은 NumPy로 계산하고 Matplotlib QtAgg로 표시한다. 기호 연산과 풀이 단계는 기존 C++ 커널에서 처리한다. 그래프 입력 범위 및 조작 방법은 [UI 사용 안내](ui.md#2d3d-그래프-d7)를 따른다.
 
-Windows x64 포터블 배포본은 PyInstaller로 Qt, Python, 렌더링 자산, 네이티브 DLL을 묶는다. 버전과 재현 절차는 [Windows 패키징 규칙](development.md#windows-x64-데스크톱-패키징)을 따른다.
+Windows x64 배포본은 PyInstaller로 Qt, Python, 렌더링 자산, 네이티브 DLL을 묶는다. 같은 포터블 ZIP을 입력으로 Inno Setup 사용자별 설치 파일을 만든다. 버전과 재현 절차는 [Windows 패키징 규칙](development.md#windows-x64-데스크톱-패키징)을 따른다.
 
 ## 모듈 경계
 

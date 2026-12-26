@@ -112,6 +112,14 @@ $buildPython = 'build/windows-bundle-venv/Scripts/python.exe'
 
 Python 배포본의 라이선스 파일명이 다르면 `--python-license`로 지정한다. 빌드 결과는 `dist/Whales-Union-v<버전>-windows-x64.zip`이다. 압축을 풀고 `Whales Union.exe`를 실행한다. 실행 파일에는 `ui/assets/icons/whales-union.ico`가 내장된다. 함께 포함된 `_internal` 폴더에는 Python, Qt, Matplotlib, 글꼴과 연산 DLL 및 `assets/`의 브랜드 자산과 아이콘이 들어 있다. 소스, 개발 환경 및 Docker 없이 실행할 수 있다.
 
+설치 파일은 [Inno Setup](https://jrsoftware.org/isdl.php) 6.7.4로 같은 ZIP에서 만든다. 압축 해제한 실행 파일 버전과 `VERSION`이 일치해야 한다.
+
+```powershell
+& $buildPython -B tools/build_setup.py --iscc 'C:\path\to\ISCC.exe'
+```
+
+`dist/`에 `Whales-Union-v<버전>-windows-x64-Setup.exe`와 설치 파일·ZIP의 `SHA256.txt`가 생성된다. 설치판은 현재 사용자 폴더에 배치하고 시작 메뉴 바로가기와 Windows 설치된 앱 항목을 등록한다. 설치와 제거는 영문·한국어 설치 화면에서 가능하다. 같은 후보로 별도 오프라인 Windows에서 설치·실행·제거, 저장 문서 보존과 ZIP 실행을 확인한다.
+
 `VERSION`은 앱 파일 버전과 배포 ZIP 이름에 사용한다. 릴리스 검증 뒤 동일 소스 커밋에 `v<버전>` 태그를 부여한다. 배포 후보는 별도 `release/<버전>` 브랜치에서 관리할 수 있다. 테스트 시 ZIP을 다른 폴더에 풀고 외부 Python 및 연산 DLL 경로 없이 앱 실행, 수식 계산, 그래프 표시, 문서 저장·열기를 확인한다.
 
 ## Git 운영
