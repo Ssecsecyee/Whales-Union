@@ -1,0 +1,115 @@
+name: v0.3.0 Windows offline acceptance
+on:
+  push:
+    branches: [qa/v0.3.0-offline]
+permissions:
+  contents: write
+jobs:
+  acceptance:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify exact artifacts from private release draft
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'wu-release-test'
+          New-Item -ItemType Directory -Path $root | Out-Null
+          $draft = gh api "repos/$env:GITHUB_REPOSITORY/releases/498031577" | ConvertFrom-Json
+          if ($LASTEXITCODE -or !$draft.draft -or $draft.tag_name -ne 'v0.3.0') { throw 'Expected v0.3.0 draft' }
+          $files = 'Whales-Union-v0.3.0-windows-x64-SHA256.txt','Whales-Union-v0.3.0-windows-x64-Setup.exe','Whales-Union-v0.3.0-windows-x64.zip'
+          foreach ($file in $files) {
+            $asset = $draft.assets | Where-Object name -eq $file
+            if (!$asset) { throw "Missing $file" }
+            $out = Join-Path $root $file
+            gh api -H 'Accept: application/octet-stream' "repos/$env:GITHUB_REPOSITORY/releases/assets/$($asset.id)" > $out
+            if ($LASTEXITCODE -or ('sha256:' + (Get-FileHash -LiteralPath $out).Hash) -ne $asset.digest) { throw "SHA-256 mismatch for $file" }
+            Write-Host "$file $($asset.digest)"
+          }
+          $expected = Get-Content -LiteralPath (Join-Path $root $files[0])
+          foreach ($file in $files[1..2]) {
+            $actual = (Get-FileHash -LiteralPath (Join-Path $root $file)).Hash + '  ' + $file
+            if ($actual -notin $expected) { throw "Release checksum mismatch for $file" }
+          }
+      - name: Test setup, launcher and document preservation with program network blocked
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'wu-release-test'
+          $setup = Join-Path $root 'Whales-Union-v0.3.0-windows-x64-Setup.exe'
+          $zip = Join-Path $root 'Whales-Union-v0.3.0-windows-x64.zip'
+          $install = Join-Path $root 'Installed Whales Union'
+          $portable = Join-Path $root 'zip\Whales Union'
+          $app = Join-Path $install 'Whales Union.exe'
+          $portableApp = Join-Path $portable 'Whales Union.exe'
+          $uninstaller = Join-Path $install 'unins000.exe'
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WhalesUnion.Notebook_is1'
+          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'Whales Union.lnk'
+          $group = 'WhalesUnion-v030-QA'
+          if ((Test-Path $key) -or (Test-Path -LiteralPath $link)) { throw 'Existing installation found' }
+          if (!(Get-NetFirewallProfile | Where-Object Enabled)) { throw 'Windows firewall is disabled' }
+          Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $root 'zip')
+          foreach ($exe in $setup,$portableApp,$app,$uninstaller) {
+            foreach ($direction in 'Inbound','Outbound') {
+              New-NetFirewallRule -DisplayName "Block $exe $direction" -Group $group -Direction $direction -Program $exe -Action Block -Profile Any | Out-Null
+            }
+          }
+          if (@(Get-NetFirewallRule -PolicyStore ActiveStore -Group $group).Count -ne 8) { throw 'Missing firewall restrictions' }
+          Write-Host "Windows build $([Environment]::OSVersion.Version), eight executable firewall rules active."
+          foreach ($name in 'PYTHONPATH','PYTHONHOME','WHALES_UNION_LIBRARY','QT_PLUGIN_PATH','QT_QPA_PLATFORM_PLUGIN_PATH') {
+            Remove-Item "Env:$name" -ErrorAction SilentlyContinue
+          }
+          $env:PATH = "$env:WINDIR\System32;$env:WINDIR"
+          $env:QT_QPA_PLATFORM = 'windows'
+          function Assert-Notebook($launcher, $examples) {
+            if ((Get-Item -LiteralPath $launcher).VersionInfo.ProductVersion -ne '0.3.0') { throw 'Wrong app version' }
+            foreach ($name in '_internal\whales_union\whales_union_api.dll','_internal\PySide6\plugins\platforms\qwindows.dll','_internal\PySide6\translations\qtbase_ko.qm') {
+              if (!(Test-Path -LiteralPath (Join-Path $examples $name))) { throw "Missing $name" }
+            }
+            $argument = '"' + (Join-Path $examples 'session-graphs.wun') + '"'
+            $p = Start-Process -FilePath $launcher -ArgumentList $argument -WorkingDirectory $root -WindowStyle Hidden -PassThru
+            try {
+              $limit = [DateTime]::UtcNow.AddSeconds(25)
+              do {
+                Start-Sleep -Milliseconds 400
+                $p.Refresh()
+                if ($p.HasExited) { throw "Application exited early: $($p.ExitCode)" }
+                $title = $p.MainWindowTitle
+                if ($title -match 'Unhandled exception|Failed to execute') { throw $title }
+              } until ($title -match 'Whales Union' -or [DateTime]::UtcNow -ge $limit)
+              if ($title -notmatch 'session-graphs.*Whales Union|Whales Union.*session-graphs') {
+                throw "Expected notebook window, got '$title'"
+              }
+              Write-Host "Sample notebook window: $title"
+            } finally {
+              if (!$p.HasExited) { Stop-Process -Id $p.Id; $p.WaitForExit() }
+            }
+          }
+          try {
+            $options = @('/SP-','/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=','/LANG=korean',('/DIR="'+$install+'"'),('/LOG="'+$root+'\setup.log"'))
+            $p = Start-Process -FilePath $setup -ArgumentList $options -WindowStyle Hidden -PassThru -Wait
+            if ($p.ExitCode) { throw "Installer exit $($p.ExitCode)" }
+            $entry = Get-ItemProperty -LiteralPath $key
+            if ($entry.DisplayVersion -ne '0.3.0' -or $entry.InstallLocation.TrimEnd('\') -ne $install) { throw 'Wrong installed-app metadata' }
+            $ls = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+            if ($ls.TargetPath -ne $app -or !(Test-Path -LiteralPath $link)) { throw 'Invalid Start menu shortcut' }
+            if ((Get-FileHash -LiteralPath $app).Hash -ne (Get-FileHash -LiteralPath $portableApp).Hash) { throw 'Launcher payloads differ' }
+            Assert-Notebook $app $install
+            Assert-Notebook $portableApp $portable
+            $document = Join-Path $install 'user-created.wun'
+            Copy-Item -LiteralPath (Join-Path $install 'session-graphs.wun') -Destination $document
+            $before = (Get-FileHash -LiteralPath $document).Hash
+            $options = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/LOG="'+$root+'\uninstall.log"'))
+            $p = Start-Process -FilePath $uninstaller -ArgumentList $options -WindowStyle Hidden -PassThru -Wait
+            if ($p.ExitCode -or (Test-Path $key) -or (Test-Path -LiteralPath $link) -or (Test-Path -LiteralPath $app)) { throw 'Uninstall failed' }
+            if ((Get-FileHash -LiteralPath $document).Hash -ne $before) { throw 'Uninstall modified user data' }
+            Write-Host 'Setup, portable launch, uninstall and user-file preservation passed.'
+          } catch {
+            foreach ($log in 'setup.log','uninstall.log') {
+              $file = Join-Path $root $log
+              if (Test-Path -LiteralPath $file) { Get-Content -LiteralPath $file -Tail 12 }
+            }
+            throw
+          } finally {
+            Remove-NetFirewallRule -Group $group -ErrorAction SilentlyContinue
+          }
