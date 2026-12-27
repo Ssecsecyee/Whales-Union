@@ -23,6 +23,12 @@ python ui/main.py 'C:\path\to\notebook.wun'
 
 가져오기는 일반 `Notebook`·`Cell`, `BoxData`의 `RowBox` 및 기본 분수·거듭제곱·근호, 일반 텍스트를 지원한다. 양방향 파일 범위는 4 MiB 및 지원 셀 500개까지다. 범위 밖의 셀은 건너뛰고 수를 알려 준다. 가져온 원본에는 덮어쓰지 않는다. `.nb`를 통해서는 계산 출력, 기존 그래프 객체, 셀 묶음 스타일, 자동 실행 동작, Whales Union의 작업 상태가 전달되지 않는다. 수식은 입력 원문을 중심으로 옮기므로 타사 프로그램 전용 문법은 해당 프로그램에서 추가 편집이 필요할 수 있다. [Wolfram NB](https://reference.wolfram.com/language/ref/format/NB.html) · [Cell](https://reference.wolfram.com/language/ref/Cell.html) · [RowBox](https://reference.wolfram.com/language/ref/RowBox.html)
 
+## MATLAB 스크립트 열기와 저장
+
+**파일 → 열기**에서 일반 UTF-8 `.m` 스크립트를 가져오고 **파일 → MATLAB 스크립트로 저장**에서 새 사본을 저장한다. 가져오면 원본은 보존되고 사용자가 실행을 선택할 때 수식이 계산된다. 지원 범위는 줄 주석, 한 줄에 한 문장, 변수 대입, 실수 스칼라 수식, 한 곡선의 `fplot`과 단일 곡면의 `fsurf` 익명 함수다. 예를 들어 `a = 3;`과 `fplot(@(x) a.*sin(x), [0, 2*pi]);`를 차례로 가져오면 변수와 그래프 셀이 생긴다.
+
+변환할 수 없는 문장은 줄 번호, 저장할 수 없는 수식은 셀 번호를 표시한다. 가져오기에서 여러 문장이 있는 줄, 반복문·조건문, 행렬, 라이브 문서의 전용 요소와 `.mat` 데이터는 지원하지 않는다. 그래프 출력과 노트북 편집 상태를 저장하려면 `.wun`을 사용한다. [MathWorks 스크립트](https://www.mathworks.com/help/matlab/learn_matlab/scripts.html) · [fplot](https://www.mathworks.com/help/matlab/ref/fplot.html) · [fsurf](https://www.mathworks.com/help/matlab/ref/fsurf.html)
+
 ## 언어와 오프라인 도움말
 
 기본 화면 언어는 영어다. **Window → Language → 한국어**를 선택하고 앱을 다시 시작하면 한국어가 적용된다. 선택은 Windows 사용자 설정에 저장되며 문서 내용, 영문 명령, 계산 결과 원문과 `.wun` 형식에 영향을 주지 않는다. 앱 메뉴, 셀 상태, 수식 도구, 그래프 메뉴 및 도움말이 선택한 언어를 사용한다. 운영체제 대화상자와 일부 계산 커널 상세 진단은 원래 언어를 표시할 수 있다.

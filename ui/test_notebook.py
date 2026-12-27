@@ -1120,7 +1120,7 @@ window.close()
                 window.open_action.trigger()
             self.assertIn("*.nb", dialog.call_args.args[-1])
             self.assertIsNone(window.path)
-            self.assertEqual(window.nb_source, path)
+            self.assertEqual(window.external_source, path)
             self.assertEqual(len(window.cells), 2)
             self.assertEqual(window.cells[1].cell.text, "Expand[(x+1)^2]")
             self.assertIsNone(window.worker)
@@ -1145,6 +1145,31 @@ window.close()
             native = Path(folder) / "native.wun"
             self.assertTrue(window.write_path(native))
             self.assertEqual(load(native)[1].text, "Expand[(x+1)^2]")
+
+    def test_matlab_open_compute_export_and_reopen(self):
+        window = self.window
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "input.m"
+            data = "% note\na=3;\nfplot(@(x) a.*sin(x), [0 2*pi]);\n"
+            path.write_text(data, encoding="utf-8")
+            self.assertTrue(window.open_path(path))
+            self.assertIsNone(window.worker)
+            self.assertEqual(window.cells[0].cell.text, "note")
+            window.run_all()
+            self.wait_for_engine()
+            self.assertEqual(window.cells[1].cell.output.expression, "3")
+            self.assertTrue(window.cells[2].cell.plot_ready)
+            with patch("main.QMessageBox.critical") as warning:
+                self.assertFalse(window.write_external_path(path, ".m"))
+                warning.assert_called_once()
+            exported = Path(folder) / "output.m"
+            with patch("main.QFileDialog.getSaveFileName", return_value=(str(exported), "")):
+                window.save_m_action.trigger()
+            self.assertIn("fplot", exported.read_text(encoding="utf-8"))
+            self.assertEqual(path.read_text(encoding="utf-8"), data)
+            self.assertTrue(window.open_path(exported))
+            self.assertIsNone(window.cells[1].cell.output)
+            self.assertFalse(window.cells[2].cell.plot_ready)
 
     def test_render_and_invalid_document(self):
         self.assertEqual(math_html("x^12 < 2"), "x<sup>12</sup> &lt; 2")

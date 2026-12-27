@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bindings" / "pytho
 from whales_union import Engine, Operation
 from notebook import Cell, CellGroup, Output, OPERATIONS, PLOT_KINDS, VARIABLE_OPERATIONS, encode, load_document
 from wolfram_notebook import encode_nb, read_nb
+from matlab_script import encode_m, read_m
 from commands import command_name, parse_command, plot_axis_names
 from command_help import CommandHelpDialog, command_at_cursor
 from diagnostics import cell_diagnostic
@@ -588,7 +589,7 @@ class NotebookWindow(QMainWindow):
         self.math_palette: QDialog | None = None
         self.gaps: dict[CellWidget, InsertionPoint] = {}
         self.path: Path | None = None
-        self.nb_source: Path | None = None
+        self.external_source: Path | None = None
         self.dirty = False
         self.formula_renderer = FormulaRenderer(self)
         self.preview_cell: CellWidget | None = None
@@ -661,6 +662,7 @@ class NotebookWindow(QMainWindow):
         self.save_action = self.action(tr("저장"), self.save_document, "Ctrl+S")
         self.save_as_action = self.action(tr("다른 이름으로 저장…"), self.save_as, "Ctrl+Shift+S")
         self.save_nb_action = self.action(tr("Mathematica 노트북으로 저장…"), self.save_nb)
+        self.save_m_action = self.action(tr("MATLAB 스크립트로 저장…"), self.save_m)
         self.math_action = self.action(tr("+ 수식 셀"), lambda: self.insert_cell(Cell()), "Ctrl+M")
         self.text_action = self.action(tr("+ 텍스트 셀"), lambda: self.insert_cell(Cell(kind="text")), "Ctrl+T")
         self.plot2d_action = self.action(tr("2D 그래프"), lambda: self.add_plot("plot2d"))
@@ -683,7 +685,7 @@ class NotebookWindow(QMainWindow):
         self.theme_action.setCheckable(True)
         file_menu = self.menuBar().addMenu(tr("파일"))
         file_menu.addActions([self.new_action, self.open_action, self.save_action, self.save_as_action,
-                              self.save_nb_action])
+                              self.save_nb_action, self.save_m_action])
         edit_menu = self.menuBar().addMenu(tr("편집"))
         self.edit_actions = {}
         for title, method, shortcut in ((tr("실행 취소"), "undo", "Ctrl+Z"), (tr("다시 실행"), "redo", "Ctrl+Y"),
@@ -790,7 +792,7 @@ class NotebookWindow(QMainWindow):
         self.command_bar.toggleViewAction().setText(tr("명령줄 표시"))
         window_menu.addAction(self.command_bar.toggleViewAction())
         self.mutating_actions = [self.new_action, self.open_action, self.save_action, self.save_as_action,
-                                 self.save_nb_action,
+                                 self.save_nb_action, self.save_m_action,
                                  self.math_action, self.text_action, self.graph_action, self.plot2d_action, self.plot3d_action,
                                  self.delete_action, self.run_action, self.all_action, self.command_help_action,
                                  *self.example_actions]
@@ -1539,7 +1541,7 @@ class NotebookWindow(QMainWindow):
         self.update_title()
 
     def update_title(self):
-        document = self.path or self.nb_source
+        document = self.path or self.external_source
         name = document.stem if document else tr("제목 없는 노트북")
         self.setWindowTitle(f"{name}{' *' if self.dirty else ''} — Whales Union")
         self.document_info.setText(tr("셀 {count}개", count=len(self.cells)) + (tr(" · 미저장") if self.dirty else ""))
@@ -1566,7 +1568,7 @@ class NotebookWindow(QMainWindow):
             gap.deleteLater()
         self.cells.clear()
         self.path, self.dirty = path, False
-        self.nb_source = None
+        self.external_source = None
         for cell in cells:
             self.add_cell(cell, mark_dirty=False, focus=False)
         for group in groups:
@@ -1599,23 +1601,24 @@ class NotebookWindow(QMainWindow):
         if self.worker is not None or not self.confirm_discard():
             return
         filename, _ = QFileDialog.getOpenFileName(
-            self, tr("노트북 열기"), "", tr("노트북 (*.wun *.nb);;Whales Union 노트북 (*.wun);;Mathematica 노트북 (*.nb);;모든 파일 (*)"))
+            self, tr("노트북 열기"), "", tr("노트북 및 스크립트 (*.wun *.nb *.m);;Whales Union 노트북 (*.wun);;Mathematica 노트북 (*.nb);;MATLAB 스크립트 (*.m);;모든 파일 (*)"))
         if filename:
             self.open_path(Path(filename))
 
     def open_path(self, path: Path):
         if self.worker is not None:
             return False
-        if path.suffix.lower() == ".nb":
+        reader = {".nb": read_nb, ".m": read_m}.get(path.suffix.lower())
+        if reader:
             try:
-                cells, skipped = read_nb(path)
+                cells, skipped = reader(path)
             except (OSError, ValueError) as exc:
                 QMessageBox.critical(self, tr("열기 실패"), diagnostic(str(exc), "문서를 열 수 없습니다."))
                 return False
             self.reset_document(cells)
-            self.nb_source = path
+            self.external_source = path
             self.mark_dirty()
-            self.statusBar().showMessage(tr("Mathematica 셀 {count}개를 가져왔습니다. 제외 {skipped}개.",
+            self.statusBar().showMessage(tr("셀 {count}개를 가져왔습니다. 제외 {skipped}개.",
                                             count=len(cells), skipped=skipped), 10000)
             return True
         try:
@@ -1632,37 +1635,46 @@ class NotebookWindow(QMainWindow):
         return self.write_path(self.path) if self.path else self.save_as()
 
     def save_as(self) -> bool:
-        preferred = self.path or (self.nb_source.with_suffix(".wun") if self.nb_source else "notebook.wun")
+        preferred = self.path or (self.external_source.with_suffix(".wun") if self.external_source else "notebook.wun")
         filename, _ = QFileDialog.getSaveFileName(self, tr("노트북 저장"), str(preferred), tr("Whales Union 노트북 (*.wun)"))
         return bool(filename) and self.write_path(Path(filename))
 
     def save_nb(self) -> bool:
-        source = self.path or self.nb_source
+        return self.save_external(".nb", "Mathematica 노트북으로 저장…", "Mathematica 노트북 (*.nb)")
+
+    def save_m(self) -> bool:
+        return self.save_external(".m", "MATLAB 스크립트로 저장…", "MATLAB 스크립트 (*.m)")
+
+    def save_external(self, suffix: str, title: str, file_filter: str) -> bool:
+        source = self.path or self.external_source
         name = source.stem if source else "notebook"
-        filename, _ = QFileDialog.getSaveFileName(self, tr("Mathematica 노트북으로 저장…"),
-                                                 f"{name}-export.nb", tr("Mathematica 노트북 (*.nb)"))
-        return bool(filename) and self.write_nb_path(Path(filename))
+        filename, _ = QFileDialog.getSaveFileName(self, tr(title), f"{name}-export{suffix}", tr(file_filter))
+        return bool(filename) and self.write_external_path(Path(filename), suffix)
 
     def write_nb_path(self, path: Path) -> bool:
+        return self.write_external_path(path, ".nb")
+
+    def write_external_path(self, path: Path, suffix: str) -> bool:
         if self.worker is not None:
             return False
         try:
-            if not path.suffix and not path.with_suffix(".nb").exists():
-                path = path.with_suffix(".nb")
-            if path.suffix.lower() != ".nb":
-                raise ValueError(tr(".nb 확장자를 포함해 저장 파일 이름을 지정하세요."))
-            if self.nb_source and (
-                path.resolve() == self.nb_source.resolve()
-                or (path.exists() and self.nb_source.exists() and path.samefile(self.nb_source))
+            if not path.suffix and not path.with_suffix(suffix).exists():
+                path = path.with_suffix(suffix)
+            if path.suffix.lower() != suffix:
+                raise ValueError(tr("파일 이름에 {suffix} 확장자를 지정하세요.", suffix=suffix))
+            if self.external_source and (
+                path.resolve() == self.external_source.resolve()
+                or (path.exists() and self.external_source.exists() and path.samefile(self.external_source))
             ):
-                raise ValueError(tr("원본 Mathematica 노트북은 보존됩니다. 다른 파일 이름을 선택하세요."))
-            data = encode_nb([widget.cell for widget in self.cells])
+                raise ValueError(tr("원본 파일은 보존됩니다. 다른 파일 이름을 선택하세요."))
+            encoder = encode_nb if suffix == ".nb" else encode_m
+            data = encoder([widget.cell for widget in self.cells])
         except (OSError, ValueError) as exc:
             QMessageBox.critical(self, tr("저장 실패"), diagnostic(str(exc), "입력을 확인하세요."))
             return False
         if not self.write_document_bytes(path, data):
             return False
-        self.statusBar().showMessage(tr("Mathematica 노트북에 수식과 텍스트를 저장했습니다."), 5000)
+        self.statusBar().showMessage(tr("외부 형식 파일을 저장했습니다."), 5000)
         return True
 
     def write_path(self, path: Path) -> bool:
@@ -1670,8 +1682,8 @@ class NotebookWindow(QMainWindow):
             return False
         if not path.suffix:
             path = path.with_suffix(".wun")
-        if path.suffix.lower() == ".nb":
-            QMessageBox.critical(self, tr("저장 실패"), tr("파일 메뉴에서 Mathematica 노트북으로 저장을 선택하세요."))
+        if path.suffix.lower() in (".nb", ".m"):
+            QMessageBox.critical(self, tr("저장 실패"), tr("파일 메뉴에서 해당 외부 형식으로 저장을 선택하세요."))
             return False
         groups = [CellGroup(self.cells.index(group.first), self.cells.index(group.last), group.collapsed)
                   for group in self.groups]
