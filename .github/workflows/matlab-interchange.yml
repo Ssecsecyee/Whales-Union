@@ -2,6 +2,7 @@ name: MATLAB v0.4.0 script acceptance
 on:
   push:
     branches: [qa/v0.4.0-interchange]
+    paths: [qa/wu_exchange.m]
 permissions:
   contents: read
 jobs:
