@@ -4,6 +4,13 @@
 
 ## Windows 앱
 
+| 버전 | 상태 | 내려받기 |
+|---|---|---|
+| **v0.3.0** | 현재 공개판 | [Setup.exe](https://github.com/Ssecsecyee/Whales-Union/releases/download/v0.3.0/Whales-Union-v0.3.0-windows-x64-Setup.exe) · [포터블 ZIP](https://github.com/Ssecsecyee/Whales-Union/releases/download/v0.3.0/Whales-Union-v0.3.0-windows-x64.zip) · [SHA-256](https://github.com/Ssecsecyee/Whales-Union/releases/download/v0.3.0/Whales-Union-v0.3.0-windows-x64-SHA256.txt) |
+| **v0.4.0** | 개발 중 · Mathematica `.nb`와 MATLAB 스크립트 `.m` 열기·저장 목표 | 공개 후 제공 |
+
+[전체 공개 버전과 변경 내역](https://github.com/Ssecsecyee/Whales-Union/releases)
+
 Windows x64 설치 파일 `Whales-Union-v<버전>-windows-x64-Setup.exe`를 실행하고 시작 메뉴에서 **Whales Union**을 연다. 설치 없이 실행하려면 포터블 ZIP을 풀고 `Whales Union.exe`를 실행한다. 설치판 제거는 Windows 설정의 **설치된 앱**에서 할 수 있다.
 
 도움말에 있는 `graphs.wun` 또는 `session-graphs.wun` 예제를 열고 `Ctrl+Shift+Enter`를 누르면 계산과 그래프를 시험할 수 있다. [노트북 사용 안내](doc/ui.md)와 [Windows 패키징 절차](doc/development.md#windows-x64-데스크톱-패키징)를 참고한다.
