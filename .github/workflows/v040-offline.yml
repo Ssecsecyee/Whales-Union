@@ -89,7 +89,7 @@ jobs:
           }
           '@
           function Assert-Notebook($launcher, $examples, $sample) {
-            if ((Get-Item -LiteralPath $launcher).VersionInfo.ProductVersion -ne '0.3.0') { throw 'Wrong app version' }
+            if ((Get-Item -LiteralPath $launcher).VersionInfo.ProductVersion -ne '0.4.0') { throw 'Wrong app version' }
             foreach ($name in '_internal\whales_union\whales_union_api.dll','_internal\PySide6\plugins\platforms\qwindows.dll','_internal\PySide6\translations\qtbase_ko.qm') {
               if (!(Test-Path -LiteralPath (Join-Path $examples $name))) { throw "Missing $name" }
             }
@@ -117,7 +117,7 @@ jobs:
             $p = Start-Process -FilePath $setup -ArgumentList $options -WindowStyle Hidden -PassThru -Wait
             if ($p.ExitCode) { throw "Installer exit $($p.ExitCode)" }
             $entry = Get-ItemProperty -LiteralPath $key
-            if ($entry.DisplayVersion -ne '0.3.0' -or $entry.InstallLocation.TrimEnd('\') -ne $install) { throw 'Wrong installed-app metadata' }
+            if ($entry.DisplayVersion -ne '0.4.0' -or $entry.InstallLocation.TrimEnd('\') -ne $install) { throw "Wrong installed-app metadata: $($entry.DisplayVersion) at $($entry.InstallLocation)" }
             $ls = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
             if ($ls.TargetPath -ne $app -or !(Test-Path -LiteralPath $link)) { throw 'Invalid Start menu shortcut' }
             if ((Get-FileHash -LiteralPath $app).Hash -ne (Get-FileHash -LiteralPath $portableApp).Hash) { throw 'Launcher payloads differ' }
