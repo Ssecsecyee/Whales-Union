@@ -195,6 +195,8 @@ WU-04가 코어 10건, UI 125건, 기존 입력 100건을 확인했다. WU-05가
 
 v0.4.0의 파일 호환 기준은 두 형식에서 지원하는 입력을 가져오고, 다른 이름으로 내보낸 파일을 각 원래 앱에서 다시 열어 확인하는 것이다. `.nb`는 기본 셀 가져오기·내보내기를 구현했고 Mathematica 실앱 대조가 남았다. `.m`은 일반 텍스트 스크립트의 주석, 변수 대입, 기본 실수 수식 및 지원 그래프 입력의 변환부터 착수한다. 가져오기 자체는 스크립트를 실행하지 않으며, 변환하지 못한 구문은 식별해 알린다. 라이브 문서 `.mlx` 및 `.m` 라이브 문서의 전용 요소, 작업공간 데이터 `.mat`는 후속 범위다. WU-07이 구문 변환, WU-05가 열기·저장 메뉴, WU-04가 재현 검증을 맡고 WU-09가 공식 근거를 대조한다. [MATLAB 스크립트](https://www.mathworks.com/help/matlab/learn_matlab/scripts.html) · [라이브 코드 형식](https://www.mathworks.com/help/matlab/matlab_prog/file-format-for-live-scripts.html) · [MAT 파일](https://www.mathworks.com/help/matlab/import_export/mat-file-versions.html)
 
+v0.4.0 배포 후보의 소스는 `3f1ad8b`다. Whales Union에서 두 형식의 열기·저장과 원본 보존을 검증했고 UI 133건, 코어·API 10건, 도구 13건이 통과했다. 내보낸 `.m`은 MATLAB R2025b에서 계산값과 그래프 생성을 검증했다. 별도 Windows 러너는 후보 해시, 네트워크 차단 상태의 `.nb`·`.m` 열기, 포터블 실행 및 제거 후 문서 보존을 검증했다. Mathematica 실앱은 현재 환경에 없어 미확인이다. [MATLAB 검증](https://github.com/Ssecsecyee/Whales-Union/actions/runs/52058463923) · [Windows 검증](https://github.com/Ssecsecyee/Whales-Union/actions/runs/52058886982)
+
 ### P5 · 첫 공개판 노트북 성능
 
 Windows x64 Release, Intel Core Ultra 9 386H, Qt 오프스크린으로 측정했다. 적분과 그래프 표본의 기대값을 먼저 확인했다. 표의 시간은 준비 실행 이후 15회 중앙값과 p95이며 전후에 각각 새 프로세스를 사용했다.
