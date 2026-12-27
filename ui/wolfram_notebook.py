@@ -1,0 +1,205 @@
+"""Interchange a static subset of Wolfram Notebook expressions without evaluation."""
+
+import re
+
+from notebook import Cell
+
+
+MAX_BYTES = 4 * 1024 * 1024
+MAX_DEPTH = 64
+MAX_CELLS = 500
+INVALID_NOTEBOOK = "Mathematica 노트북 형식이 올바르지 않거나 지원 범위를 벗어났습니다."
+NO_CELLS = "가져올 수 있는 Mathematica 수식 또는 텍스트 셀이 없습니다."
+_LEX = re.compile(r'\s+|\(\*|"(?:[^"\\]|\\[\s\S])*"|[\[\]{}(),]|[^\s"\[\]{}(),]+')
+_COMMENT = re.compile(r"\(\*|\*\)")
+_PAIRS = {"[": "]", "{": "}", "(": ")"}
+_ESCAPE = re.compile(r'\\(?:\[([A-Za-z]+)\]|:([0-9a-fA-F]{4})|([^\n]))')
+_NAMED = {
+    "Pi": "Pi", "ExponentialE": "E", "InvisibleTimes": "*", "Times": "*",
+    "Divide": "/", "Minus": "-", "Rule": "->", "Equal": "==",
+    "IndentingNewLine": "\n", "NewLine": "\n", "InvisibleSpace": " ",
+}
+_INPUT_STYLES = {"Input", "Code"}
+_TEXT_STYLES = {"Text", "Title", "Subtitle", "Subsubtitle", "Section", "Subsection",
+                "Subsubsection", "Item", "Subitem"}
+
+
+def _unquote(token, *, formula=False):
+    def decode(match):
+        name, point, simple = match.groups()
+        if name:
+            return _NAMED.get(name, match[0]) if formula else match[0]
+        if point:
+            codepoint = int(point, 16)
+            return match[0] if 0xD800 <= codepoint <= 0xDFFF else chr(codepoint)
+        return {"n": "\n", "r": "\r", "t": "\t", '"': '"', "\\": "\\"}.get(simple, match[0])
+
+    return _ESCAPE.sub(decode, token[1:-1])
+
+
+class _Syntax:
+    """Tokenize delimiters, strings and nested comments. Other expressions stay opaque."""
+
+    def __init__(self, source):
+        self.tokens = []
+        self.closers = {}
+        stack = []
+        offset = 0
+        while offset < len(source):
+            match = _LEX.match(source, offset)
+            if match is None:
+                raise ValueError(INVALID_NOTEBOOK)
+            token = match[0]
+            offset = match.end()
+            if token == "(*":
+                depth = 1
+                while depth:
+                    comment = _COMMENT.search(source, offset)
+                    if comment is None:
+                        raise ValueError(INVALID_NOTEBOOK)
+                    offset = comment.end()
+                    depth += 1 if comment[0] == "(*" else -1
+                continue
+            if token.isspace():
+                continue
+            index = len(self.tokens)
+            if token in _PAIRS:
+                stack.append((token, index))
+                if len(stack) > MAX_DEPTH:
+                    raise ValueError(INVALID_NOTEBOOK)
+            elif token in _PAIRS.values():
+                if not stack or _PAIRS[stack[-1][0]] != token:
+                    raise ValueError(INVALID_NOTEBOOK)
+                self.closers[stack.pop()[1]] = index
+            self.tokens.append(token)
+        if stack:
+            raise ValueError(INVALID_NOTEBOOK)
+
+    def fields(self, start, end):
+        result = []
+        previous = start
+        while start < end:
+            if self.tokens[start] == ",":
+                result.append((previous, start))
+                previous = start + 1
+            start = self.closers.get(start, start) + 1
+        if result or previous < end:
+            result.append((previous, end))
+        return result
+
+    def call(self, span, name):
+        first, end = span
+        if end - first >= 3 and self.tokens[first:first + 2] == [name, "["]:
+            if self.closers[first + 1] == end - 1:
+                return self.fields(first + 2, end - 1)
+        return None
+
+    def items(self, span):
+        first, end = span
+        if end - first >= 2 and self.tokens[first] == "{" and self.closers[first] == end - 1:
+            return self.fields(first + 1, end - 1)
+        return None
+
+    def string(self, span, *, formula=False):
+        first, end = span
+        if end == first + 1 and self.tokens[first].startswith('"'):
+            return _unquote(self.tokens[first], formula=formula)
+        return None
+
+    def content(self, span, *, formula=False):
+        value = self.string(span, formula=formula)
+        if value is not None:
+            return value
+        args = self.call(span, "RowBox" if formula else "TextData")
+        items = self.items(args[0]) if args and len(args) == 1 else None
+        if items is not None:
+            parts = [self.content(item, formula=formula) for item in items]
+            if all(part is not None for part in parts):
+                return "".join(parts)
+        if formula:
+            formats = {"FractionBox": "({})/({})", "SuperscriptBox": "({})^({})",
+                       "SqrtBox": "Sqrt[{}]"}
+            for head, form in formats.items():
+                args = self.call(span, head)
+                if args and len(args) == form.count("{}"):
+                    parts = [self.content(arg, formula=True) for arg in args]
+                    if all(part is not None for part in parts):
+                        return form.format(*parts)
+        return None
+
+
+def read_nb(path):
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES:
+        raise ValueError(INVALID_NOTEBOOK)
+    try:
+        source = raw.decode("utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig")
+    except UnicodeError as exc:
+        raise ValueError(INVALID_NOTEBOOK) from exc
+    syntax = _Syntax(source)
+    notebook = syntax.call((0, len(syntax.tokens)), "Notebook")
+    entries = syntax.items(notebook[0]) if notebook else None
+    if entries is None:
+        raise ValueError(INVALID_NOTEBOOK)
+    cells = []
+    skipped = 0
+    pending = list(reversed(entries))
+    while pending:
+        entry = pending.pop()
+        args = syntax.call(entry, "Cell")
+        group = syntax.call(args[0], "CellGroupData") if args else None
+        grouped = syntax.items(group[0]) if group else None
+        if grouped is not None:
+            pending.extend(reversed(grouped))
+            continue
+        style = syntax.string(args[1]) if args and len(args) >= 2 else None
+        if style in _INPUT_STYLES:
+            box = syntax.call(args[0], "BoxData")
+            value = syntax.content(box[0], formula=True) if box and len(box) == 1 else syntax.string(args[0], formula=True)
+            kind = "math"
+        elif style in _TEXT_STYLES:
+            value = syntax.content(args[0])
+            kind = "text"
+        else:
+            value = None
+        if value is None:
+            skipped += 1
+        else:
+            cells.append(Cell(kind=kind, text=value))
+            if len(cells) > MAX_CELLS:
+                raise ValueError(INVALID_NOTEBOOK)
+    if not cells:
+        raise ValueError(NO_CELLS)
+    return cells, skipped
+
+
+_FORMULA = re.compile(r'"(?:[^"\\]|\\[\s\S])*"|[A-Za-z][A-Za-z0-9]*|'
+                      r'(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)|:=|==|->|<=|>=|!=|'
+                      r'\s+|.', re.DOTALL)
+_QUOTE = {ord(c): "\\" + r for c, r in (("\\", "\\"), ('"', '"'), ("\n", "n"),
+                                         ("\r", "r"), ("\t", "t"))}
+
+
+def _quoted(text):
+    return '"' + text.translate(_QUOTE) + '"'
+
+
+def encode_nb(cells):
+    """Write readable Notebook/Cell/BoxData expressions for editable source cells."""
+    result = []
+    for cell in cells:
+        if cell.kind == "text":
+            result.append(f'Cell[{_quoted(cell.text)}, "Text"]')
+            continue
+        source = cell.text
+        if cell.kind == "plot2d":
+            source = f"Plot[{source},{{x,{cell.lower},{cell.upper}}}]"
+        elif cell.kind == "plot3d":
+            source = f"Plot3D[{source},{{x,{cell.lower},{cell.upper}}},{{y,{cell.y_lower},{cell.y_upper}}}]"
+        tokens = ", ".join(_quoted(token) for token in _FORMULA.findall(source))
+        result.append(f'Cell[BoxData[RowBox[{{{tokens}}}]], "Input"]')
+    data = ("Notebook[{\n" + ",\n".join(result) + "\n}]\n").encode("utf-8")
+    if len(result) > MAX_CELLS or len(data) > MAX_BYTES:
+        raise ValueError(INVALID_NOTEBOOK)
+    return data
