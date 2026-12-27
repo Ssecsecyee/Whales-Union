@@ -189,9 +189,11 @@ WU-04가 코어 10건, UI 125건, 기존 입력 100건을 확인했다. WU-05가
 | 버전 | 작업 브랜치 | 범위 |
 |---|---|---|
 | v0.3.0 | `release/v0.3.0` / 공개 태그 `v0.3.0` | 공개판 보존. `main`의 제품 코드도 이 버전 기준이다. 패치가 필요하면 `release/v0.3.1`에서 시작한다. |
-| v0.4.0 | `release/v0.4.0` | 차기 기능판. 기본 Mathematica `.nb` 열기·저장을 포함한다. Mathematica 실앱 대조는 배포 전에 확인한다. |
+| v0.4.0 | `release/v0.4.0` | 차기 기능판. Mathematica `.nb`와 MATLAB 스크립트 `.m`의 기본 열기·저장. |
 
 작업 시작 시 대상 버전을 배정하고 [Git 운영 규칙](development.md#git-운영)을 적용한다.
+
+v0.4.0의 파일 호환 기준은 두 형식에서 지원하는 입력을 가져오고, 다른 이름으로 내보낸 파일을 각 원래 앱에서 다시 열어 확인하는 것이다. `.nb`는 기본 셀 가져오기·내보내기를 구현했고 Mathematica 실앱 대조가 남았다. `.m`은 일반 텍스트 스크립트의 주석, 변수 대입, 기본 실수 수식 및 지원 그래프 입력의 변환부터 착수한다. 가져오기 자체는 스크립트를 실행하지 않으며, 변환하지 못한 구문은 식별해 알린다. 라이브 문서 `.mlx` 및 `.m` 라이브 문서의 전용 요소, 작업공간 데이터 `.mat`는 후속 범위다. WU-07이 구문 변환, WU-05가 열기·저장 메뉴, WU-04가 재현 검증을 맡고 WU-09가 공식 근거를 대조한다. [MATLAB 스크립트](https://www.mathworks.com/help/matlab/learn_matlab/scripts.html) · [라이브 코드 형식](https://www.mathworks.com/help/matlab/matlab_prog/file-format-for-live-scripts.html) · [MAT 파일](https://www.mathworks.com/help/matlab/import_export/mat-file-versions.html)
 
 ### P5 · 첫 공개판 노트북 성능
 
