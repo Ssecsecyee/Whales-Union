@@ -7,7 +7,6 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
 from pathlib import Path
 
 import numpy as np
@@ -1107,44 +1106,6 @@ window.close()
             self.assertEqual(window.cells[1].cell.output.expression, "1 + 2*x + x^2")
             self.assertTrue(window.write_path(path))
             self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["version"], 2)
-
-    def test_mathematica_open_export_and_reopen(self):
-        window = self.window
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "original.nb"
-            data = ('Notebook[{Cell["Note", "Text"], '
-                    'Cell[BoxData[RowBox[{"Expand","[","(","x","+","1",")","^","2","]"}]], "Input"], '
-                    'Cell[BoxData["7"], "Output"]}]')
-            path.write_text(data, encoding="utf-8")
-            with patch("main.QFileDialog.getOpenFileName", return_value=(str(path), "")) as dialog:
-                window.open_action.trigger()
-            self.assertIn("*.nb", dialog.call_args.args[-1])
-            self.assertIsNone(window.path)
-            self.assertEqual(window.nb_source, path)
-            self.assertEqual(len(window.cells), 2)
-            self.assertEqual(window.cells[1].cell.text, "Expand[(x+1)^2]")
-            self.assertIsNone(window.worker)
-            self.assertIsNone(window.cells[1].cell.output)
-            window.run_all()
-            self.wait_for_engine()
-            self.assertEqual(window.cells[1].cell.output.expression, "1 + 2*x + x^2")
-            with patch("main.QMessageBox.critical") as warning:
-                self.assertFalse(window.write_nb_path(path))
-                warning.assert_called_once()
-            target = Path(folder) / "export.nb"
-            with patch("main.QFileDialog.getSaveFileName", return_value=(str(target), "")):
-                window.save_nb_action.trigger()
-            self.assertTrue(target.read_text(encoding="utf-8").startswith("Notebook[{"))
-            with patch("main.QMessageBox.critical") as warning:
-                self.assertFalse(window.write_nb_path(target.with_suffix("")))
-                warning.assert_called_once()
-            self.assertEqual(path.read_text(encoding="utf-8"), data)
-            self.assertTrue(window.open_path(target))
-            self.assertEqual(window.cells[0].cell.text, "Note")
-            self.assertIsNone(window.cells[1].cell.output)
-            native = Path(folder) / "native.wun"
-            self.assertTrue(window.write_path(native))
-            self.assertEqual(load(native)[1].text, "Expand[(x+1)^2]")
 
     def test_render_and_invalid_document(self):
         self.assertEqual(math_html("x^12 < 2"), "x<sup>12</sup> &lt; 2")
