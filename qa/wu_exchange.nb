@@ -1,0 +1,6 @@
+Notebook[{
+Cell["Whales Union 0.4.0", "Text"],
+Cell[BoxData[RowBox[{"a", "=", "3"}]], "Input"],
+Cell[BoxData[RowBox[{"a", "*", "Sin", "[", "Pi", "/", "2", "]"}]], "Input"],
+Cell[BoxData[RowBox[{"Plot", "[", "Sin", "[", "x", "]", ",", "{", "x", ",", "0", ",", "2", "*", "Pi", "}", "]"}]], "Input"]
+}]
