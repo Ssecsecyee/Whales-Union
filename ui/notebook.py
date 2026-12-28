@@ -96,6 +96,7 @@ class Cell:
     plot_ready: bool = False
     fraction_view: bool = False
     direct_view: str = ""
+    mathematica_outputs: list[str] = field(default_factory=list)
 
     @property
     def direct_mode(self) -> str:
@@ -165,6 +166,8 @@ class Cell:
             Output.from_dict(output) if output is not None and kind != "text" else None,
             fraction_view=fraction_view,
             direct_view=direct_view,
+            mathematica_outputs=[string(item) for item in items(data.get("mathematica_outputs", []))]
+            if version == VERSION and kind == "math" else [],
             **plot_fields,
         )
 
@@ -179,7 +182,7 @@ class CellGroup:
 def encode(cells: list[Cell], groups: Sequence[CellGroup] = ()) -> bytes:
     records = [asdict(cell) for cell in cells]
     for record in records:
-        for field in ("fraction_view", "direct_view"):
+        for field in ("fraction_view", "direct_view", "mathematica_outputs"):
             if not record[field]:
                 del record[field]
     document = {"format": FORMAT, "version": VERSION, "cells": records}

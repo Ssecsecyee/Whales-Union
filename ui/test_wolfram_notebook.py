@@ -32,8 +32,32 @@ Notebook[{
         self.assertEqual([(cell.kind, cell.text) for cell in cells], [
             ("text", '한글 "quoted"'), ("math", "D[(x)^(3),x]"), ("math", "(1)/(2)*Sqrt[x]"),
         ])
-        self.assertEqual(skipped, 2)
+        self.assertEqual(cells[1].mathematica_outputs, ["(x)^(2)"])
+        self.assertEqual(skipped, 1)
         self.assertTrue(all(cell.output is None and not cell.plot_ready for cell in cells))
+
+    def test_saved_output_stays_with_its_input_group(self):
+        data = r'''Notebook[{
+          Cell[BoxData["orphan"],"Output"],
+          Cell[CellGroupData[{
+            Cell[BoxData["UnavailableMethod[x]"],"Input"],
+            Cell[BoxData[FractionBox["3","2"]],"Output"],
+            Cell[BoxData[GraphicsBox[{}]],"Output"],
+            Cell[TextData[{"확인 ","완료"}],"Output"],
+            Cell[BoxData[DynamicBox[Run["ignored"]]],"Input"],
+            Cell[BoxData["unassociated"],"Output"]
+          },Closed]],
+          Cell[BoxData["outside"],"Output"],
+          Cell[BoxData["2+3"],"Input"],
+          Cell[BoxData["5"],"Output"],
+          Cell["separator","Text"],
+          Cell[BoxData["unassociated"],"Output"]
+        }]'''
+        cells, skipped = self.read(data.encode())
+        self.assertEqual([cell.mathematica_outputs for cell in cells],
+                         [["(3)/(2)", "확인 완료"], ["5"], []])
+        self.assertEqual(skipped, 6)
+        self.assertFalse(any(cell.has_saved_result for cell in cells))
 
     def test_round_trips_source_and_exports_legacy_graph_as_explicit_input(self):
         texts = [

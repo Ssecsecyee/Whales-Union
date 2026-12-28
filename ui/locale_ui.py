@@ -117,6 +117,7 @@ _ENGLISH = {
     "원본 파일은 보존됩니다. 다른 파일 이름을 선택하세요.": "The original file is preserved. Choose a different filename.",
     "파일 메뉴에서 해당 외부 형식으로 저장을 선택하세요.": "Choose the corresponding external format from the File menu.",
     "외부 형식 파일을 저장했습니다.": "Saved the external-format file.",
+    "Mathematica에서 저장된 결과": "Saved result from Mathematica",
     "파일 이름에 {suffix} 확장자를 지정하세요.": "Include the {suffix} extension in the filename.",
     "MATLAB 스크립트 {name}줄의 문법을 지원하지 않습니다.": "Unsupported MATLAB syntax at line {name}.",
     "셀 {name}의 수식은 MATLAB 스크립트로 변환할 수 없습니다.": "Cell {name} cannot be converted to a MATLAB script.",

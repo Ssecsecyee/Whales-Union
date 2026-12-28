@@ -21,7 +21,9 @@ python ui/main.py 'C:\path\to\notebook.wun'
 
 **파일 → 열기**에서 `.nb`를 선택하면 지원하는 수식과 텍스트를 새 작업 문서로 가져온다. 가져온 수식은 사용자 실행 시 계산한다. **파일 → Mathematica 노트북으로 저장**은 편집 중인 수식과 텍스트를 `.nb` 사본으로 만든다. Whales Union 작업 상태를 보존하려면 기본 저장 형식인 `.wun`도 사용한다.
 
-가져오기는 일반 `Notebook`·`Cell`, `BoxData`의 `RowBox` 및 기본 분수·거듭제곱·근호, 일반 텍스트를 지원한다. 양방향 파일 범위는 4 MiB 및 지원 셀 500개까지다. 범위 밖의 셀은 건너뛰고 수를 알려 준다. 가져온 원본에는 덮어쓰지 않는다. `.nb`를 통해서는 계산 출력, 기존 그래프 객체, 셀 묶음 스타일, 자동 실행 동작, Whales Union의 작업 상태가 전달되지 않는다. 수식은 입력 원문을 중심으로 옮기므로 타사 프로그램 전용 문법은 해당 프로그램에서 추가 편집이 필요할 수 있다. [Wolfram NB](https://reference.wolfram.com/language/ref/format/NB.html) · [Cell](https://reference.wolfram.com/language/ref/Cell.html) · [RowBox](https://reference.wolfram.com/language/ref/RowBox.html)
+가져오기는 일반 `Notebook`·`Cell`, `BoxData`의 `RowBox` 및 기본 분수·거듭제곱·근호, 일반 텍스트를 지원한다. 양방향 파일 범위는 4 MiB 및 지원 셀 500개까지다. 범위 밖의 셀은 건너뛰고 수를 알려 준다. 가져온 원본에는 덮어쓰지 않는다. 수식은 입력 원문을 중심으로 옮기므로 타사 프로그램 전용 문법은 해당 프로그램에서 추가 편집이 필요할 수 있다. [Wolfram NB](https://reference.wolfram.com/language/ref/format/NB.html) · [Cell](https://reference.wolfram.com/language/ref/Cell.html) · [RowBox](https://reference.wolfram.com/language/ref/RowBox.html)
+
+입력에 이어 저장된 숫자·수식·텍스트 `Output` 셀은 **Mathematica에서 저장된 결과**로 표시한다. 지원하지 않는 입력도 이해 가능한 저장 출력이 있으면 그대로 볼 수 있다. 예를 들어 같은 셀 묶음에서 `Cell[BoxData["UnavailableMethod[x]"], "Input"]` 뒤에 `Cell[BoxData["42"], "Output"]`이 오면 계산 없이 42가 표시된다. `.wun` 사본에는 출처와 결과가 남는다. 새로 실행하면 Whales Union 결과가 별도로 표시되며, `Out[n]`은 실제 실행 이력만 참조한다. 그래프 객체와 연결할 입력이 없는 출력은 건너뛴다. `.nb`로 내보낼 때는 수식 입력과 텍스트를 저장한다. [Wolfram CellGroupData](https://reference.wolfram.com/language/ref/CellGroupData.html)
 
 ## MATLAB 스크립트 열기와 저장
 

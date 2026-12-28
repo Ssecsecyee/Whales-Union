@@ -127,6 +127,12 @@ class _Syntax:
                         return form.format(*parts)
         return None
 
+    def cell_content(self, span, *, formula=False):
+        box = self.call(span, "BoxData")
+        if box and len(box) == 1:
+            return self.content(box[0], formula=True)
+        return self.content(span, formula=formula)
+
 
 def read_nb(path):
     with path.open("rb") as stream:
@@ -144,31 +150,50 @@ def read_nb(path):
         raise ValueError(INVALID_NOTEBOOK)
     cells = []
     skipped = 0
-    pending = list(reversed(entries))
-    while pending:
-        entry = pending.pop()
-        args = syntax.call(entry, "Cell")
-        group = syntax.call(args[0], "CellGroupData") if args else None
-        grouped = syntax.items(group[0]) if group else None
-        if grouped is not None:
-            pending.extend(reversed(grouped))
-            continue
-        style = syntax.string(args[1]) if args and len(args) >= 2 else None
-        if style in _INPUT_STYLES:
-            box = syntax.call(args[0], "BoxData")
-            value = syntax.content(box[0], formula=True) if box and len(box) == 1 else syntax.string(args[0], formula=True)
-            kind = "math"
-        elif style in _TEXT_STYLES:
-            value = syntax.content(args[0])
-            kind = "text"
-        else:
-            value = None
-        if value is None:
-            skipped += 1
-        else:
-            cells.append(Cell(kind=kind, text=value))
-            if len(cells) > MAX_CELLS:
+    imported = 0
+
+    def visit(siblings):
+        nonlocal skipped, imported
+        previous_input = None
+        for entry in siblings:
+            args = syntax.call(entry, "Cell")
+            group = syntax.call(args[0], "CellGroupData") if args else None
+            grouped = syntax.items(group[0]) if group else None
+            if grouped is not None:
+                previous_input = None
+                visit(grouped)
+                continue
+
+            style = syntax.string(args[1]) if args and len(args) >= 2 else None
+            if style == "Output" and previous_input is not None:
+                value = syntax.cell_content(args[0])
+                if value is None or "\0" in value:
+                    skipped += 1
+                    continue
+                previous_input.mathematica_outputs.append(value)
+            else:
+                if style not in ("Output", "Print", "Message"):
+                    previous_input = None
+                if style in _INPUT_STYLES:
+                    value = syntax.cell_content(args[0], formula=True)
+                    kind = "math"
+                elif style in _TEXT_STYLES:
+                    value = syntax.content(args[0])
+                    kind = "text"
+                else:
+                    value = None
+                if value is None:
+                    skipped += 1
+                    continue
+                cell = Cell(kind=kind, text=value)
+                cells.append(cell)
+                if kind == "math":
+                    previous_input = cell
+            imported += 1
+            if imported > MAX_CELLS:
                 raise ValueError(INVALID_NOTEBOOK)
+
+    visit(entries)
     if not cells:
         raise ValueError(NO_CELLS)
     return cells, skipped

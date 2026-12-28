@@ -17,7 +17,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import Qt, QElapsedTimer, QSettings
 from PySide6.QtGui import QFont, QInputMethodEvent, QTextCursor
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLabel, QToolButton
+from PySide6.QtWidgets import QApplication, QLabel, QToolButton, QWidget
 
 from main import NotebookWindow, math_html
 from notebook import Cell, CellGroup, Output, load, load_document
@@ -1145,6 +1145,49 @@ window.close()
             native = Path(folder) / "native.wun"
             self.assertTrue(window.write_path(native))
             self.assertEqual(load(native)[1].text, "Expand[(x+1)^2]")
+
+    def test_saved_mathematica_output_visible_without_entering_evaluation_history(self):
+        window = self.window
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "cached.nb"
+            data = ('Notebook[{'
+                    'Cell[BoxData["UnavailableMethod[x]"],"Input"],'
+                    'Cell[BoxData["9000"],"Output"],'
+                    'Cell["<b>saved text</b>","Output"],'
+                    'Cell[BoxData["Out[1]+1"],"Input"],'
+                    'Cell[BoxData["2+3"],"Input"],'
+                    'Cell[BoxData["9999"],"Output"]}]')
+            source.write_text(data, encoding="utf-8")
+            self.assertTrue(window.open_path(source))
+            self.app.processEvents()
+            self.assertEqual(window.session.history, ())
+            self.assertIsNone(window.worker)
+            stale = window.cells[0].findChildren(QLabel, "mathematicaOutputValue")
+            self.assertEqual([result.text() for result in stale], ["9000", "<b>saved text</b>"])
+            self.assertTrue(all(result.isVisible() and result.textFormat() == Qt.TextFormat.PlainText
+                                for result in stale))
+            native = Path(folder) / "cached.wun"
+            self.assertTrue(window.write_path(native))
+            self.assertTrue(window.open_path(native))
+            self.app.processEvents()
+            self.assertEqual(window.session.history, ())
+            self.assertIsNone(window.worker)
+            saved = window.cells[0].findChild(QLabel, "mathematicaOutputValue")
+            self.assertEqual(saved.text(), "9000")
+            self.assertTrue(saved.isVisible())
+            output_box = window.cells[0].findChild(QWidget, "mathematicaOutput")
+            self.assertIn(tr("Mathematica에서 저장된 결과"),
+                          [label.text() for label in output_box.findChildren(QLabel)])
+
+            window.run_all()
+            self.wait_for_engine()
+            self.assertNotEqual(window.cells[0].cell.output.status, "OK")
+            self.assertNotEqual(window.cells[1].cell.output.status, "OK")
+            self.assertEqual(window.cells[2].cell.output.expression, "5")
+            self.assertEqual(window.cells[2].cell.mathematica_outputs, ["9999"])
+            self.assertEqual(window.session.history[-1].expression, "5")
+            self.assertTrue(saved.isVisible())
+            self.assertEqual(source.read_text(encoding="utf-8"), data)
 
     def test_matlab_open_compute_export_and_reopen(self):
         window = self.window

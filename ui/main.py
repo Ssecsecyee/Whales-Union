@@ -258,6 +258,17 @@ class CellWidget(QFrame):
         self.direct_editor: DirectEditor | None = None
         self.last_direct_field: QLineEdit | None = None
 
+        if cell.mathematica_outputs:
+            saved_box = QWidget()
+            saved_box.setObjectName("mathematicaOutput")
+            saved_layout = QVBoxLayout(saved_box)
+            saved_layout.setContentsMargins(4, 0, 0, 1)
+            saved_layout.setSpacing(2)
+            saved_layout.addWidget(label(tr("Mathematica에서 저장된 결과"), "outputCaption"))
+            for output in cell.mathematica_outputs:
+                saved_layout.addWidget(label(output, "mathematicaOutputValue"))
+            self.layout.addWidget(saved_box)
+
         self.output_box = QWidget()
         self.output_layout = QVBoxLayout(self.output_box)
         self.output_layout.setContentsMargins(4, 0, 0, 1)
