@@ -110,6 +110,7 @@ _ENGLISH = {
     "Mathematica 노트북으로 저장…": "Save as Mathematica Notebook…",
     "MATLAB 스크립트 (*.m)": "MATLAB Scripts (*.m)",
     "MATLAB 스크립트로 저장…": "Save as MATLAB Script…",
+    "읽기 전용": "Read-only",
     "셀 {count}개를 가져왔습니다. 제외 {skipped}개.": "Imported {count} cells. Skipped {skipped}.",
     "MATLAB 스크립트 형식 또는 크기를 지원하지 않습니다.": "Invalid or unsupported MATLAB script format or size.",
     "Mathematica 노트북 형식이 올바르지 않거나 지원 범위를 벗어났습니다.": "Invalid or unsupported Mathematica notebook format.",

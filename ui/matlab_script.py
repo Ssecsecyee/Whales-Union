@@ -29,6 +29,13 @@ UNEXPORTABLE = "셀 {line}의 수식은 MATLAB 스크립트로 변환할 수 없
 INVALID = "MATLAB 스크립트 형식 또는 크기를 지원하지 않습니다."
 
 
+class UnsupportedMatlabSyntax(ValueError):
+    def __init__(self, source: str, line: int):
+        super().__init__(UNSUPPORTED.format(line=line))
+        self.source = source
+        self.line = line
+
+
 def _variable(name):
     if not _VARIABLE.fullmatch(name) or name.lower() in _RESERVED or name == "E":
         raise ValueError("Unsupported identifier")
@@ -140,13 +147,13 @@ def read_m(path):
         command = command.strip().removesuffix(";").strip()
         if sep:
             if comment.startswith(("{", "}", "[", "]")):
-                raise ValueError(UNSUPPORTED.format(line=line))
+                raise UnsupportedMatlabSyntax(source, line)
             cells.append(Cell(kind="text", text=comment.removeprefix(" ")))
         if command:
             try:
                 cells.append(Cell(text=_import_statement(command)))
             except (ValueError, SyntaxError, RecursionError) as exc:
-                raise ValueError(UNSUPPORTED.format(line=line)) from exc
+                raise UnsupportedMatlabSyntax(source, line) from exc
         if len(cells) > MAX_CELLS:
             raise ValueError(INVALID)
     if not cells:

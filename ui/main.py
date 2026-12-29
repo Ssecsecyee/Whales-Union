@@ -14,7 +14,10 @@ from typing import TYPE_CHECKING
 from locale_ui import current_language, diagnostic, language_settings, preferred_language, set_language, tr
 
 from PySide6.QtCore import QIODevice, QLibraryInfo, QRect, QSaveFile, QSize, Qt, QThread, QTimer, QTranslator, Signal
-from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QFont, QIcon, QKeySequence, QPalette, QColor, QShortcut
+from PySide6.QtGui import (
+    QAction, QActionGroup, QCloseEvent, QColor, QFont, QFontDatabase, QIcon, QKeySequence,
+    QPalette, QShortcut, QTextCursor,
+)
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
@@ -25,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bindings" / "pytho
 from whales_union import Engine, Operation
 from notebook import Cell, CellGroup, Output, OPERATIONS, PLOT_KINDS, VARIABLE_OPERATIONS, encode, load_document
 from wolfram_notebook import encode_nb, read_nb
-from matlab_script import encode_m, read_m
+from matlab_script import UnsupportedMatlabSyntax, encode_m, read_m
 from commands import command_name, parse_command, plot_axis_names
 from command_help import CommandHelpDialog, command_at_cursor
 from diagnostics import cell_diagnostic
@@ -1623,6 +1626,9 @@ class NotebookWindow(QMainWindow):
         if reader:
             try:
                 cells, skipped = reader(path)
+            except UnsupportedMatlabSyntax as exc:
+                self.show_matlab_source(path, exc)
+                return True
             except (OSError, ValueError) as exc:
                 QMessageBox.critical(self, tr("열기 실패"), diagnostic(str(exc), "문서를 열 수 없습니다."))
                 return False
@@ -1641,6 +1647,31 @@ class NotebookWindow(QMainWindow):
         self.run([index for index, cell in enumerate(cells) if cell.has_saved_result],
                  mark_dirty=False, restoring=True)
         return True
+
+    def show_matlab_source(self, path: Path, error: UnsupportedMatlabSyntax):
+        dialog = QDialog(self)
+        dialog.setObjectName("matlabSource")
+        dialog.setWindowTitle(f"{path.name} · {tr('읽기 전용')}")
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.resize(760, 520)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(label(diagnostic(str(error), "문서를 열 수 없습니다.")))
+        source = QPlainTextEdit(dialog)
+        source.setObjectName("matlabSourceText")
+        source.setReadOnly(True)
+        source.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        source.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+        source.setPlainText(error.source)
+        cursor = QTextCursor(source.document().findBlockByNumber(error.line - 1))
+        cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
+        source.setTextCursor(cursor)
+        layout.addWidget(source)
+        close = QPushButton(tr("닫기"), dialog)
+        close.clicked.connect(dialog.reject)
+        layout.addWidget(close, alignment=Qt.AlignmentFlag.AlignRight)
+        dialog.open()
+        source.setFocus()
+        source.centerCursor()
 
     def save_document(self) -> bool:
         return self.write_path(self.path) if self.path else self.save_as()

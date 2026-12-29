@@ -29,7 +29,7 @@ python ui/main.py 'C:\path\to\notebook.wun'
 
 **파일 → 열기**에서 일반 UTF-8 `.m` 스크립트를 가져오고 **파일 → MATLAB 스크립트로 저장**에서 새 사본을 저장한다. 가져오면 원본은 보존되고 사용자가 실행을 선택할 때 수식이 계산된다. 지원 범위는 줄 주석, 한 줄에 한 문장, 변수 대입, 실수 스칼라 수식, 한 곡선의 `fplot`과 단일 곡면의 `fsurf` 익명 함수다. 예를 들어 `a = 3;`과 `fplot(@(x) a.*sin(x), [0, 2*pi]);`를 차례로 가져오면 변수와 그래프 셀이 생긴다.
 
-변환할 수 없는 문장은 줄 번호, 저장할 수 없는 수식은 셀 번호를 표시한다. 가져오기에서 여러 문장이 있는 줄, 반복문·조건문, 행렬, 라이브 문서의 전용 요소와 `.mat` 데이터는 지원하지 않는다. 그래프 출력과 노트북 편집 상태를 저장하려면 `.wun`을 사용한다. [MathWorks 스크립트](https://www.mathworks.com/help/matlab/learn_matlab/scripts.html) · [fplot](https://www.mathworks.com/help/matlab/ref/fplot.html) · [fsurf](https://www.mathworks.com/help/matlab/ref/fsurf.html)
+변환할 수 없는 문장이 있으면 읽기 전용 창에 전체 원문을 표시하고 첫 미지원 줄을 선택한다. 기존 노트북은 열린 상태로 남는다. 저장할 수 없는 수식은 셀 번호를 표시한다. 가져오기에서 여러 문장이 있는 줄, 반복문·조건문, 행렬, 라이브 문서의 전용 요소와 `.mat` 데이터는 지원하지 않는다. 그래프 출력과 노트북 편집 상태를 저장하려면 `.wun`을 사용한다. [MathWorks 스크립트](https://www.mathworks.com/help/matlab/learn_matlab/scripts.html) · [figure](https://www.mathworks.com/help/matlab/ref/figure.html) · [fplot](https://www.mathworks.com/help/matlab/ref/fplot.html) · [fsurf](https://www.mathworks.com/help/matlab/ref/fsurf.html)
 
 ## 언어와 오프라인 도움말
 

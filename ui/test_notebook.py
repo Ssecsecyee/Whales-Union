@@ -17,7 +17,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import Qt, QElapsedTimer, QSettings
 from PySide6.QtGui import QFont, QInputMethodEvent, QTextCursor
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLabel, QToolButton, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QLabel, QPlainTextEdit, QToolButton, QWidget
 
 from main import NotebookWindow, math_html
 from notebook import Cell, CellGroup, Output, load, load_document
@@ -1213,6 +1213,29 @@ window.close()
             self.assertTrue(window.open_path(exported))
             self.assertIsNone(window.cells[1].cell.output)
             self.assertFalse(window.cells[2].cell.plot_ready)
+
+    def test_unsupported_matlab_opens_full_source_without_replacing_notebook(self):
+        window = self.window
+        original = window.cells[0]
+        data = "a = 3;\nfigure();\nb = 4;\n"
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "input.m"
+            path.write_bytes(data.encode("utf-8"))
+            with patch("main.QFileDialog.getOpenFileName", return_value=(str(path), "")):
+                window.open_document()
+            preview = window.findChild(QDialog, "matlabSource")
+            self.assertTrue(preview.isVisible())
+            source = preview.findChild(QPlainTextEdit, "matlabSourceText")
+            self.assertTrue(source.isReadOnly())
+            self.assertEqual(source.toPlainText(), data)
+            self.assertEqual(source.textCursor().selectedText(), "figure();")
+            self.assertIn("2", preview.findChild(QLabel).text())
+            self.assertIs(window.cells[0], original)
+            self.assertIsNone(window.external_source)
+            self.assertIsNone(window.worker)
+            self.assertEqual(window.session.history, ())
+            self.assertEqual(path.read_bytes(), data.encode("utf-8"))
+            preview.close()
 
     def test_render_and_invalid_document(self):
         self.assertEqual(math_html("x^12 < 2"), "x<sup>12</sup> &lt; 2")
