@@ -107,6 +107,7 @@ jobs:
               if (!(Test-Path -LiteralPath (Join-Path $examples $name))) { throw "Missing $name" }
             }
             $argument = '"' + $sample + '"'
+            $expectedTitle = [regex]::Escape([IO.Path]::GetFileNameWithoutExtension($sample)) + ".*Whales Union"
             $p = Start-Process -FilePath $launcher -ArgumentList $argument -WorkingDirectory $root -WindowStyle Hidden -PassThru
             try {
               $limit = [DateTime]::UtcNow.AddSeconds(25)
@@ -116,8 +117,8 @@ jobs:
                 if ($p.HasExited) { throw "Application exited early: $($p.ExitCode)" }
                 $title = [NotebookWindows]::Titles($p.Id)
                 if ($title -match 'Unhandled exception|Failed to execute') { throw $title }
-              } until ($title -match 'Whales Union' -or [DateTime]::UtcNow -ge $limit)
-              if ($title -notmatch ([regex]::Escape([IO.Path]::GetFileNameWithoutExtension($sample)) + ".*Whales Union")) {
+              } until ($title -match $expectedTitle -or [DateTime]::UtcNow -ge $limit)
+              if ($title -notmatch $expectedTitle) {
                 throw "Expected notebook window, got '$title'"
               }
               Write-Host "Sample notebook window: $title"
