@@ -186,11 +186,11 @@ WU-04가 코어 10건, UI 125건, 기존 입력 100건을 확인했다. WU-05가
 
 ### v0.4.0 이후 업데이트 계획
 
-**2026-12-28 첫 작업은 `.nb`에 저장된 출력 표시다.** `v0.4.0` 후보(`3f1ad8b`)의 Windows·MATLAB 검증은 완료했고, Mathematica 실앱 확인과 공개 결정은 남아 있다. 저장된 출력 표시는 별도 `v0.4.1` 후보 작업으로 관리한다. [Windows 검증](https://github.com/Ssecsecyee/Whales-Union/actions/runs/52058886982) · [MATLAB 검증](https://github.com/Ssecsecyee/Whales-Union/actions/runs/52058463923)
+**2026-12-28 첫 작업은 `.nb`에 저장된 출력 표시였다.** `v0.4.0` 후보(`3f1ad8b`)의 Windows·MATLAB 검증을 마친 뒤 저장된 출력 표시를 `v0.4.1`로 분리했다. [Windows 검증](https://github.com/Ssecsecyee/Whales-Union/actions/runs/52058886982) · [MATLAB 검증](https://github.com/Ssecsecyee/Whales-Union/actions/runs/52058463923)
 
 | 우선순위 | 목표 버전 | 범위와 완료 기준 |
 |---|---|---|
-| 1 · 내일 | v0.4.1 | WU-07이 입력과 저장된 숫자·수식·텍스트 출력을 연결한다. WU-05는 `Mathematica에서 저장된 결과`로 표시한다. WU-04는 WU가 실행할 수 없는 입력에서도 저장된 출력이 보이고, 수식 평가·이력에 저장 출력이 들어가지 않으며, `.wun` 사본을 다시 열어도 출처가 남는지 검증한다. 원본은 보존한다. |
+| 1 · 완료 | v0.4.1 | 입력과 저장된 숫자·수식·텍스트 출력을 연결해 `Mathematica에서 저장된 결과`로 표시한다. WU가 실행할 수 없는 입력에서도 저장 출력이 보이며, `.wun` 사본에 출처가 남는다. 원본과 수식 평가 이력은 보존한다. |
 | 2 | v0.4.x | 사용자 파일에서 발견한 가져오기·재실행·저장 문제를 우선 수정한다. 출력이 없는 문서와 그래픽 등 미지원 출력에는 상태를 표시한다. Windows 설치 차단·오답·문서 손실은 순서와 무관하게 우선 처리한다. |
 | 3 | v0.5.0 | 연산 호환 범위를 넓힌다. 먼저 `Solve` 결과의 재사용과 검산, 고계 미분을 조사하고 공식 재현식과 회귀 기준을 갖춘 항목부터 추가한다. |
 | 4 | v0.6.0 | 저장 그래프 표시의 안전한 형식과 범위를 정하고, 복수 3D 곡선·곡면·그래프 합성의 사용 흐름을 확장한다. |
@@ -198,6 +198,8 @@ WU-04가 코어 10건, UI 125건, 기존 입력 100건을 확인했다. WU-05가
 | 6 | v0.8.0~v1.0 | 큰 노트북의 성능, 저장 호환과 배포 안정성을 개선한다. 정식판 이후 수학 기능과 AI는 제품 목표 순서를 따른다. |
 
 WU-09는 기존 공식 검토 기록을 재사용하고 이번 출력 표시에서 새로 필요한 `Output` 셀과 연결 근거만 조사한다. WU-00은 버전별로 변경 내역과 인수 결과를 모아 공개하고, 각 버전 Setup·ZIP·체크섬은 GitHub Releases에 보존한다. [Wolfram 출력 셀 문서](https://reference.wolfram.com/language/workflow/RemoveAllOutputFromANotebook.html)
+
+**v0.4.0~v0.4.3 Windows x64 공개.** 각 버전의 Setup·포터블 ZIP·SHA-256을 개별 릴리스에 첨부했다. 최신 공개판은 `v0.4.3`이다. 별도 Windows 러너에서 네트워크를 차단한 상태로 설치, 설치판·포터블 실행, 제거 및 사용자 문서 보존을 확인했다. Mathematica 실앱과의 대조는 미확인이다. [버전별 내려받기](https://github.com/Ssecsecyee/Whales-Union/releases) · [v0.4.1~v0.4.3 Windows 검증](https://github.com/Ssecsecyee/Whales-Union/actions/runs/52521146884)
 
 ### 버전별 작업 분리
 

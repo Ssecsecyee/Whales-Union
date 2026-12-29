@@ -6,8 +6,11 @@
 
 | 버전 | 상태 | 내려받기 |
 |---|---|---|
-| **v0.3.0** | 현재 공개판 | [Setup.exe](https://github.com/Ssecsecyee/Whales-Union/releases/download/v0.3.0/Whales-Union-v0.3.0-windows-x64-Setup.exe) · [포터블 ZIP](https://github.com/Ssecsecyee/Whales-Union/releases/download/v0.3.0/Whales-Union-v0.3.0-windows-x64.zip) · [SHA-256](https://github.com/Ssecsecyee/Whales-Union/releases/download/v0.3.0/Whales-Union-v0.3.0-windows-x64-SHA256.txt) |
-| **v0.4.0** | 개발 중 · Mathematica `.nb`와 MATLAB 스크립트 `.m` 열기·저장 목표 | 공개 후 제공 |
+| **v0.4.3** | 최신 공개판 · Mathematica 가져오기 개선 | [Setup.exe](https://github.com/Ssecsecyee/Whales-Union/releases/download/v0.4.3/Whales-Union-v0.4.3-windows-x64-Setup.exe) · [포터블 ZIP](https://github.com/Ssecsecyee/Whales-Union/releases/download/v0.4.3/Whales-Union-v0.4.3-windows-x64.zip) · [SHA-256](https://github.com/Ssecsecyee/Whales-Union/releases/download/v0.4.3/Whales-Union-v0.4.3-windows-x64-SHA256.txt) |
+| v0.4.2 | 이전판 · MATLAB 원문 읽기 | [Setup.exe](https://github.com/Ssecsecyee/Whales-Union/releases/download/v0.4.2/Whales-Union-v0.4.2-windows-x64-Setup.exe) · [포터블 ZIP](https://github.com/Ssecsecyee/Whales-Union/releases/download/v0.4.2/Whales-Union-v0.4.2-windows-x64.zip) · [SHA-256](https://github.com/Ssecsecyee/Whales-Union/releases/download/v0.4.2/Whales-Union-v0.4.2-windows-x64-SHA256.txt) |
+| v0.4.1 | 이전판 · Mathematica 저장 출력 | [Setup.exe](https://github.com/Ssecsecyee/Whales-Union/releases/download/v0.4.1/Whales-Union-v0.4.1-windows-x64-Setup.exe) · [포터블 ZIP](https://github.com/Ssecsecyee/Whales-Union/releases/download/v0.4.1/Whales-Union-v0.4.1-windows-x64.zip) · [SHA-256](https://github.com/Ssecsecyee/Whales-Union/releases/download/v0.4.1/Whales-Union-v0.4.1-windows-x64-SHA256.txt) |
+| v0.4.0 | 이전판 · `.nb`·`.m` 열기 및 저장 | [Setup.exe](https://github.com/Ssecsecyee/Whales-Union/releases/download/v0.4.0/Whales-Union-v0.4.0-windows-x64-Setup.exe) · [포터블 ZIP](https://github.com/Ssecsecyee/Whales-Union/releases/download/v0.4.0/Whales-Union-v0.4.0-windows-x64.zip) · [SHA-256](https://github.com/Ssecsecyee/Whales-Union/releases/download/v0.4.0/Whales-Union-v0.4.0-windows-x64-SHA256.txt) |
+| v0.3.0 | 이전판 | [Setup.exe](https://github.com/Ssecsecyee/Whales-Union/releases/download/v0.3.0/Whales-Union-v0.3.0-windows-x64-Setup.exe) · [포터블 ZIP](https://github.com/Ssecsecyee/Whales-Union/releases/download/v0.3.0/Whales-Union-v0.3.0-windows-x64.zip) · [SHA-256](https://github.com/Ssecsecyee/Whales-Union/releases/download/v0.3.0/Whales-Union-v0.3.0-windows-x64-SHA256.txt) |
 
 [전체 공개 버전과 변경 내역](https://github.com/Ssecsecyee/Whales-Union/releases)
 
