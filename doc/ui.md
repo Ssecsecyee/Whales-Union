@@ -25,6 +25,8 @@ python ui/main.py 'C:\path\to\notebook.wun'
 
 입력에 이어 저장된 숫자·수식·텍스트 `Output` 셀은 **Mathematica에서 저장된 결과**로 표시한다. 지원하지 않는 입력도 이해 가능한 저장 출력이 있으면 그대로 볼 수 있다. 예를 들어 같은 셀 묶음에서 `Cell[BoxData["UnavailableMethod[x]"], "Input"]` 뒤에 `Cell[BoxData["42"], "Output"]`이 오면 계산 없이 42가 표시된다. `.wun` 사본에는 출처와 결과가 남는다. 새로 실행하면 Whales Union 결과가 별도로 표시되며, `Out[n]`은 실제 실행 이력만 참조한다. 그래프 객체와 연결할 입력이 없는 출력은 건너뛴다. `.nb`로 내보낼 때는 수식 입력과 텍스트를 저장한다. [Wolfram CellGroupData](https://reference.wolfram.com/language/ref/CellGroupData.html)
 
+설명 셀은 서식이 적용된 텍스트, 버튼의 표시 문구, 읽을 수 있는 인라인 수식을 일반 텍스트로 가져온다. 표현할 수 없는 조각은 `[…]`로 표시한다. 상태 표시줄에서 출력이 저장되지 않은 문서와 표시할 수 없는 저장 출력이 있는 문서를 구분한다. 입력에 연결된 미지원 출력은 해당 셀과 `.wun` 사본에 개수 안내가 남는다. 4 MiB를 초과하면 파일 크기와 한도를 함께 표시한다. [Wolfram TextData](https://reference.wolfram.com/language/ref/TextData.html) · [Wolfram TagBox](https://reference.wolfram.com/language/ref/TagBox.html)
+
 ## MATLAB 스크립트 열기와 저장
 
 **파일 → 열기**에서 일반 UTF-8 `.m` 스크립트를 가져오고 **파일 → MATLAB 스크립트로 저장**에서 새 사본을 저장한다. 가져오면 원본은 보존되고 사용자가 실행을 선택할 때 수식이 계산된다. 지원 범위는 줄 주석, 한 줄에 한 문장, 변수 대입, 실수 스칼라 수식, 한 곡선의 `fplot`과 단일 곡면의 `fsurf` 익명 함수다. 예를 들어 `a = 3;`과 `fplot(@(x) a.*sin(x), [0, 2*pi]);`를 차례로 가져오면 변수와 그래프 셀이 생긴다.

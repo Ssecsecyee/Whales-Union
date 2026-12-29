@@ -1189,6 +1189,39 @@ window.close()
             self.assertTrue(saved.isVisible())
             self.assertEqual(source.read_text(encoding="utf-8"), data)
 
+    def test_mathematica_distinguishes_absent_and_unsupported_saved_outputs(self):
+        from wolfram_notebook import MAX_BYTES
+
+        window = self.window
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "sample.nb"
+            source.write_text('Notebook[{Cell["x","Input"]}]', encoding="utf-8")
+            self.assertTrue(window.open_path(source))
+            self.assertIn(tr("저장된 출력이 없습니다."), window.statusBar().currentMessage())
+            self.assertIsNone(window.cells[0].findChild(QLabel, "mathematicaOutputNotice"))
+            source.write_text('Notebook[{Cell["x","Input"],'
+                              'Cell[BoxData[GraphicsBox[{}]],"Output"]}]', encoding="utf-8")
+            self.assertTrue(window.open_path(source))
+            self.app.processEvents()
+            expected = tr("표시할 수 없는 저장 출력 {count}개.", count=1)
+            self.assertIn(expected, window.statusBar().currentMessage())
+            notice = window.cells[0].findChild(QLabel, "mathematicaOutputNotice")
+            self.assertTrue(notice.isVisible())
+            self.assertEqual(notice.text(), expected)
+            native = Path(folder) / "sampler.wun"
+            self.assertTrue(window.write_path(native))
+            self.assertTrue(window.open_path(native))
+            self.assertEqual(window.cells[0].findChild(QLabel, "mathematicaOutputNotice").text(), expected)
+            self.assertEqual(window.session.history, ())
+            self.assertIsNone(window.worker)
+            source.write_bytes(b" " * (MAX_BYTES * 2))
+            with patch("main.QMessageBox.critical") as error:
+                self.assertFalse(window.open_path(source))
+            self.assertEqual(error.call_args.args[2], tr(
+                "Mathematica 노트북이 읽기 한도를 초과합니다. 파일 {size} MiB, 한도 {limit} MiB.",
+                size="8.00", limit="4"))
+            self.assertEqual(window.path, native)
+
     def test_matlab_open_compute_export_and_reopen(self):
         window = self.window
         with tempfile.TemporaryDirectory() as folder:

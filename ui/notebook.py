@@ -97,6 +97,7 @@ class Cell:
     fraction_view: bool = False
     direct_view: str = ""
     mathematica_outputs: list[str] = field(default_factory=list)
+    mathematica_hidden_outputs: int = 0
 
     @property
     def direct_mode(self) -> str:
@@ -160,6 +161,9 @@ class Cell:
         direct_view = string(data.get("direct_view", "")) if version == VERSION and kind == "math" else ""
         if direct_view not in ("", "root", "power") or (fraction_view and direct_view):
             raise ValueError("수식 직접 편집 상태가 올바르지 않습니다.")
+        hidden_outputs = data.get("mathematica_hidden_outputs", 0) if version == VERSION and kind == "math" else 0
+        if type(hidden_outputs) is not int or hidden_outputs < 0:
+            raise ValueError("저장된 출력 개수가 올바르지 않습니다.")
         return cls(
             kind, string(data["text"]), operation, string(data["variable"]),
             string(data["lower"]), string(data["upper"]),
@@ -168,6 +172,7 @@ class Cell:
             direct_view=direct_view,
             mathematica_outputs=[string(item) for item in items(data.get("mathematica_outputs", []))]
             if version == VERSION and kind == "math" else [],
+            mathematica_hidden_outputs=hidden_outputs,
             **plot_fields,
         )
 
@@ -182,7 +187,7 @@ class CellGroup:
 def encode(cells: list[Cell], groups: Sequence[CellGroup] = ()) -> bytes:
     records = [asdict(cell) for cell in cells]
     for record in records:
-        for field in ("fraction_view", "direct_view", "mathematica_outputs"):
+        for field in ("fraction_view", "direct_view", "mathematica_outputs", "mathematica_hidden_outputs"):
             if not record[field]:
                 del record[field]
     document = {"format": FORMAT, "version": VERSION, "cells": records}

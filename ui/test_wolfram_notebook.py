@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 from notebook import Cell
-from wolfram_notebook import encode_nb, read_nb
+from wolfram_notebook import MAX_BYTES, ImportReport, MathematicaSizeLimit, encode_nb, read_nb
 
 
 class NotebookInterchangeTests(TestCase):
@@ -28,12 +28,12 @@ Notebook[{
   Cell[BoxData[RowBox[{FractionBox["1","2"],"\[InvisibleTimes]",SqrtBox["x"]}]], "Code"]
 }, WindowSize->{800,600}, NotebookEventActions:>{"WindowOpen":>Run["anything"]}]
 '''
-        cells, skipped = self.read(data.encode())
+        cells, report = self.read(data.encode())
         self.assertEqual([(cell.kind, cell.text) for cell in cells], [
             ("text", '한글 "quoted"'), ("math", "D[(x)^(3),x]"), ("math", "(1)/(2)*Sqrt[x]"),
         ])
         self.assertEqual(cells[1].mathematica_outputs, ["(x)^(2)"])
-        self.assertEqual(skipped, 1)
+        self.assertEqual(report, ImportReport(1, 1, 0))
         self.assertTrue(all(cell.output is None and not cell.plot_ready for cell in cells))
 
     def test_saved_output_stays_with_its_input_group(self):
@@ -53,10 +53,11 @@ Notebook[{
           Cell["separator","Text"],
           Cell[BoxData["unassociated"],"Output"]
         }]'''
-        cells, skipped = self.read(data.encode())
+        cells, report = self.read(data.encode())
         self.assertEqual([cell.mathematica_outputs for cell in cells],
                          [["(3)/(2)", "확인 완료"], ["5"], []])
-        self.assertEqual(skipped, 6)
+        self.assertEqual(report, ImportReport(6, 8, 5))
+        self.assertEqual([cell.mathematica_hidden_outputs for cell in cells], [1, 0, 0])
         self.assertFalse(any(cell.has_saved_result for cell in cells))
 
     def test_round_trips_source_and_exports_legacy_graph_as_explicit_input(self):
@@ -68,10 +69,29 @@ Notebook[{
         ]
         data = encode_nb(texts)
         self.assertTrue(data.startswith(b"Notebook[{"))
-        result, skipped = self.read(data)
+        result, report = self.read(data)
         self.assertEqual(result[:3], texts[:3])
         self.assertEqual(result[3].text, "Plot[sin(x),{x,-2,3}]")
-        self.assertEqual(skipped, 0)
+        self.assertEqual(report, ImportReport(0, 0, 0))
+
+    def test_reads_text_styles_and_inline_math_without_evaluating_boxes(self):
+        data = b'''Notebook[{
+          Cell[TextData["Plain"],"Text"],
+          Cell[TextData[{"See ",StyleBox["this",Bold],
+            ButtonBox[" link",ButtonFunction:>Run["ignored"]]," ",
+            Cell[BoxData[FormBox[FractionBox["1","2"],TraditionalForm]]],
+            DynamicBox[Run["ignored"]]}],"Text"]
+        }]'''
+        cells, report = self.read(data)
+        self.assertEqual([cell.text for cell in cells], ["Plain", "See this link (1)/(2)[…]"])
+        self.assertEqual(report, ImportReport(0, 0, 0))
+
+    def test_reports_input_size_limit(self):
+        size = MAX_BYTES + 100
+        with self.assertRaises(MathematicaSizeLimit) as error:
+            self.read(b" " * size)
+        self.assertEqual(error.exception.size, size)
+        self.assertEqual(error.exception.limit, MAX_BYTES)
 
     def test_utf16_and_malformed_documents(self):
         data = 'Notebook[{Cell["한글", "Text"]}]'.encode("utf-16")

@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bindings" / "python"))
 from whales_union import Engine, Operation
 from notebook import Cell, CellGroup, Output, OPERATIONS, PLOT_KINDS, VARIABLE_OPERATIONS, encode, load_document
-from wolfram_notebook import encode_nb, read_nb
+from wolfram_notebook import MathematicaSizeLimit, encode_nb, read_nb
 from matlab_script import UnsupportedMatlabSyntax, encode_m, read_m
 from commands import command_name, parse_command, plot_axis_names
 from command_help import CommandHelpDialog, command_at_cursor
@@ -261,7 +261,7 @@ class CellWidget(QFrame):
         self.direct_editor: DirectEditor | None = None
         self.last_direct_field: QLineEdit | None = None
 
-        if cell.mathematica_outputs:
+        if cell.mathematica_outputs or cell.mathematica_hidden_outputs:
             saved_box = QWidget()
             saved_box.setObjectName("mathematicaOutput")
             saved_layout = QVBoxLayout(saved_box)
@@ -270,6 +270,10 @@ class CellWidget(QFrame):
             saved_layout.addWidget(label(tr("Mathematica에서 저장된 결과"), "outputCaption"))
             for output in cell.mathematica_outputs:
                 saved_layout.addWidget(label(output, "mathematicaOutputValue"))
+            if cell.mathematica_hidden_outputs:
+                saved_layout.addWidget(label(tr(
+                    "표시할 수 없는 저장 출력 {count}개.", count=cell.mathematica_hidden_outputs),
+                    "mathematicaOutputNotice"))
             self.layout.addWidget(saved_box)
 
         self.output_box = QWidget()
@@ -1622,21 +1626,35 @@ class NotebookWindow(QMainWindow):
     def open_path(self, path: Path):
         if self.worker is not None:
             return False
-        reader = {".nb": read_nb, ".m": read_m}.get(path.suffix.lower())
-        if reader:
+        extension = path.suffix.lower()
+        if extension in (".nb", ".m"):
+            output_status = ""
             try:
-                cells, skipped = reader(path)
+                if extension == ".nb":
+                    cells, report = read_nb(path)
+                    skipped = report.skipped_cells
+                    if not report.output_cells:
+                        output_status = tr("저장된 출력이 없습니다.")
+                    elif report.skipped_outputs:
+                        output_status = tr("표시할 수 없는 저장 출력 {count}개.", count=report.skipped_outputs)
+                else:
+                    cells, skipped = read_m(path)
             except UnsupportedMatlabSyntax as exc:
                 self.show_matlab_source(path, exc)
                 return True
+            except MathematicaSizeLimit as exc:
+                message = tr("Mathematica 노트북이 읽기 한도를 초과합니다. 파일 {size} MiB, 한도 {limit} MiB.",
+                             size=f"{exc.size / (1024 * 1024):.2f}", limit=f"{exc.limit / (1024 * 1024):g}")
+                QMessageBox.critical(self, tr("열기 실패"), message)
+                return False
             except (OSError, ValueError) as exc:
                 QMessageBox.critical(self, tr("열기 실패"), diagnostic(str(exc), "문서를 열 수 없습니다."))
                 return False
             self.reset_document(cells)
             self.external_source = path
             self.mark_dirty()
-            self.statusBar().showMessage(tr("셀 {count}개를 가져왔습니다. 제외 {skipped}개.",
-                                            count=len(cells), skipped=skipped), 10000)
+            summary = tr("셀 {count}개를 가져왔습니다. 제외 {skipped}개.", count=len(cells), skipped=skipped)
+            self.statusBar().showMessage(f"{summary} {output_status}" if output_status else summary, 10000)
             return True
         try:
             cells, groups = load_document(path)

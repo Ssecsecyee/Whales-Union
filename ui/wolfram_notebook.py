@@ -1,5 +1,7 @@
 """Interchange a static subset of Wolfram Notebook expressions without evaluation."""
 
+from dataclasses import dataclass
+from os import fstat
 import re
 
 from notebook import Cell
@@ -22,6 +24,20 @@ _NAMED = {
 _INPUT_STYLES = {"Input", "Code"}
 _TEXT_STYLES = {"Text", "Title", "Subtitle", "Subsubtitle", "Section", "Subsection",
                 "Subsubsection", "Item", "Subitem"}
+
+
+class MathematicaSizeLimit(ValueError):
+    def __init__(self, size: int, limit: int):
+        super().__init__(INVALID_NOTEBOOK)
+        self.size = size
+        self.limit = limit
+
+
+@dataclass(frozen=True)
+class ImportReport:
+    skipped_cells: int
+    output_cells: int
+    skipped_outputs: int
 
 
 def _unquote(token, *, formula=False):
@@ -110,21 +126,45 @@ class _Syntax:
         value = self.string(span, formula=formula)
         if value is not None:
             return value
-        args = self.call(span, "RowBox" if formula else "TextData")
+        if not formula:
+            return self.text_content(span)
+        args = self.call(span, "RowBox")
         items = self.items(args[0]) if args and len(args) == 1 else None
         if items is not None:
             parts = [self.content(item, formula=formula) for item in items]
             if all(part is not None for part in parts):
                 return "".join(parts)
-        if formula:
-            formats = {"FractionBox": "({})/({})", "SuperscriptBox": "({})^({})",
-                       "SqrtBox": "Sqrt[{}]"}
-            for head, form in formats.items():
-                args = self.call(span, head)
-                if args and len(args) == form.count("{}"):
-                    parts = [self.content(arg, formula=True) for arg in args]
-                    if all(part is not None for part in parts):
-                        return form.format(*parts)
+        formats = {"FractionBox": "({})/({})", "SuperscriptBox": "({})^({})",
+                   "SqrtBox": "Sqrt[{}]"}
+        for head, form in formats.items():
+            args = self.call(span, head)
+            if args and len(args) == form.count("{}"):
+                parts = [self.content(arg, formula=True) for arg in args]
+                if all(part is not None for part in parts):
+                    return form.format(*parts)
+        return None
+
+    def text_content(self, span):
+        args = self.call(span, "TextData")
+        if args and len(args) == 1:
+            items = self.items(args[0])
+            if items is None:
+                return self.content(args[0])
+            parts = [self.content(item) for item in items]
+            if any(part is not None for part in parts):
+                return "".join(part if part is not None else "[…]" for part in parts)
+        for head in ("StyleBox", "ButtonBox"):
+            args = self.call(span, head)
+            if args:
+                return self.content(args[0])
+        args = self.call(span, "Cell")
+        if args:
+            box = self.call(args[0], "BoxData")
+            if box and len(box) == 1:
+                form = self.call(box[0], "FormBox")
+                if form and len(form) == 2:
+                    return self.content(form[0], formula=True)
+            return self.cell_content(args[0])
         return None
 
     def cell_content(self, span, *, formula=False):
@@ -137,8 +177,8 @@ class _Syntax:
 def read_nb(path):
     with path.open("rb") as stream:
         raw = stream.read(MAX_BYTES + 1)
-    if len(raw) > MAX_BYTES:
-        raise ValueError(INVALID_NOTEBOOK)
+        if len(raw) > MAX_BYTES:
+            raise MathematicaSizeLimit(max(len(raw), fstat(stream.fileno()).st_size), MAX_BYTES)
     try:
         source = raw.decode("utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig")
     except UnicodeError as exc:
@@ -150,10 +190,12 @@ def read_nb(path):
         raise ValueError(INVALID_NOTEBOOK)
     cells = []
     skipped = 0
+    outputs = 0
+    skipped_outputs = 0
     imported = 0
 
     def visit(siblings):
-        nonlocal skipped, imported
+        nonlocal skipped, outputs, skipped_outputs, imported
         previous_input = None
         for entry in siblings:
             args = syntax.call(entry, "Cell")
@@ -165,14 +207,18 @@ def read_nb(path):
                 continue
 
             style = syntax.string(args[1]) if args and len(args) >= 2 else None
-            if style == "Output" and previous_input is not None:
-                value = syntax.cell_content(args[0])
+            if style == "Output":
+                outputs += 1
+                value = syntax.cell_content(args[0]) if previous_input is not None else None
                 if value is None or "\0" in value:
                     skipped += 1
+                    skipped_outputs += 1
+                    if previous_input is not None:
+                        previous_input.mathematica_hidden_outputs += 1
                     continue
                 previous_input.mathematica_outputs.append(value)
             else:
-                if style not in ("Output", "Print", "Message"):
+                if style not in ("Print", "Message"):
                     previous_input = None
                 if style in _INPUT_STYLES:
                     value = syntax.cell_content(args[0], formula=True)
@@ -182,7 +228,7 @@ def read_nb(path):
                     kind = "text"
                 else:
                     value = None
-                if value is None:
+                if value is None or "\0" in value:
                     skipped += 1
                     continue
                 cell = Cell(kind=kind, text=value)
@@ -196,7 +242,7 @@ def read_nb(path):
     visit(entries)
     if not cells:
         raise ValueError(NO_CELLS)
-    return cells, skipped
+    return cells, ImportReport(skipped, outputs, skipped_outputs)
 
 
 _FORMULA = re.compile(r'"(?:[^"\\]|\\[\s\S])*"|[A-Za-z][A-Za-z0-9]*|'
