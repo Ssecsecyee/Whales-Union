@@ -140,10 +140,16 @@ class PlotData:
     axis_names: tuple[str, str, str] = ("x", "y", "z")
     curves: tuple[np.ndarray, ...] = ()
     curve_labels: tuple[str, ...] = ()
+    layers: tuple[PlotData, ...] = ()
+    show_all: bool = False
 
     @property
     def plot_kind(self) -> str:
         return self.kind or ("plot2d" if self.z is None else "plot3d")
+
+    @property
+    def spatial(self) -> bool:
+        return self.plot_kind in ("plot3d", "parametric3d")
 
     def same_rendered_data(self, other: object) -> bool:
         if not isinstance(other, PlotData):
@@ -151,15 +157,17 @@ class PlotData:
         if (self.plot_kind != other.plot_kind or self.style != other.style
                 or self.axis_names != other.axis_names or self.curve_labels != other.curve_labels
                 or len(self.curves) != len(other.curves)
-                or (self.z is None) != (other.z is None)):
+                or (self.z is None) != (other.z is None)
+                or self.show_all != other.show_all or len(self.layers) != len(other.layers)):
             return False
         arrays = (self.x, self.y, *self.curves)
         previous = (other.x, other.y, *other.curves)
         if self.z is not None:
             arrays += (self.z,)
             previous += (other.z,)
-        return all(np.array_equal(current, old, equal_nan=True)
-                   for current, old in zip(arrays, previous))
+        return (all(np.array_equal(current, old, equal_nan=True)
+                    for current, old in zip(arrays, previous))
+                and all(current.same_rendered_data(old) for current, old in zip(self.layers, other.layers)))
 
 
 @dataclass(eq=False)

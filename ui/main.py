@@ -261,15 +261,25 @@ class CellWidget(QFrame):
         self.direct_editor: DirectEditor | None = None
         self.last_direct_field: QLineEdit | None = None
 
-        if cell.mathematica_outputs or cell.mathematica_hidden_outputs:
+        if cell.mathematica_outputs or cell.mathematica_hidden_outputs or cell.mathematica_graphics:
             saved_box = QWidget()
             saved_box.setObjectName("mathematicaOutput")
             saved_layout = QVBoxLayout(saved_box)
             saved_layout.setContentsMargins(4, 0, 0, 1)
             saved_layout.setSpacing(2)
             saved_layout.addWidget(label(tr("Mathematica에서 저장된 결과"), "outputCaption"))
-            for output in cell.mathematica_outputs:
-                saved_layout.addWidget(label(output, "mathematicaOutputValue"))
+            graphics = {graphic.output_index: graphic for graphic in cell.mathematica_graphics}
+            output_texts = iter(cell.mathematica_outputs)
+            for index in range(len(cell.mathematica_outputs) + len(graphics)):
+                if index not in graphics:
+                    saved_layout.addWidget(label(next(output_texts), "mathematicaOutputValue"))
+                else:
+                    from plot_widget import PlotWidget
+                    from saved_graphic import saved_graphic_plot
+
+                    preview = PlotWidget(saved_graphic_plot(graphics[index]))
+                    preview.setObjectName("mathematicaSavedGraphic")
+                    saved_layout.addWidget(preview)
             if cell.mathematica_hidden_outputs:
                 saved_layout.addWidget(label(tr(
                     "표시할 수 없는 저장 출력 {count}개.", count=cell.mathematica_hidden_outputs),
@@ -897,6 +907,8 @@ class NotebookWindow(QMainWindow):
         for widget in self.cells:
             if widget.plot_widget is not None:
                 widget.plot_widget.apply_palette()
+            for preview in widget.findChildren(QWidget, "mathematicaSavedGraphic"):
+                preview.apply_palette()
 
     def focus_changed(self, _old, widget):
         if isinstance(widget, InsertionPoint) and widget.notebook_window is self:
@@ -1747,7 +1759,11 @@ class NotebookWindow(QMainWindow):
             return False
         groups = [CellGroup(self.cells.index(group.first), self.cells.index(group.last), group.collapsed)
                   for group in self.groups]
-        data = encode([widget.cell for widget in self.cells], groups)
+        try:
+            data = encode([widget.cell for widget in self.cells], groups)
+        except ValueError as exc:
+            QMessageBox.critical(self, tr("저장 실패"), diagnostic(str(exc), "입력을 확인하세요."))
+            return False
         if not self.write_document_bytes(path, data):
             return False
         self.path, self.dirty = path, False

@@ -45,6 +45,7 @@ class ReferenceTest(unittest.TestCase):
         self.assertEqual(by_name["Set"]["wu_catalog"], ["Assignment"])
         self.assertEqual(by_name["SetDelayed"]["wu_catalog"], ["Function definition"])
         self.assertEqual(by_name["GraphicsRow"]["wu_catalog"], ["GraphicsRow"])
+        self.assertEqual(by_name["Show"]["wu_catalog"], ["Show"])
         self.assertEqual(ref.OPTION_PAGES["PlotStyle"], ("PlotStyle", "Directive", "AbsoluteThickness"))
         for option, targets in ref.OPTION_PAGES.items():
             for target in targets:

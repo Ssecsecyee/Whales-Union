@@ -71,7 +71,7 @@ class PlotWidget(QWidget):
         super().__init__()
         kind = data.plot_kind
         style = data.style
-        spatial = kind in ("plot3d", "parametric3d")
+        spatial = data.spatial
         self.figure = Figure()
         self.figure.subplots_adjust(left=0.12, right=0.93, bottom=0.17, top=0.94)
         self.canvas = PlotCanvas(self.figure)
@@ -85,53 +85,26 @@ class PlotWidget(QWidget):
         self.canvas.setMinimumHeight(360 if spatial else 300)
         self.axes = self.figure.add_subplot(projection="3d" if spatial else None)
         self.colorbar = None
-        line_options = {"color": LINE_COLORS[style.line_color], "linestyle": style.line_style,
-                        "linewidth": style.line_width}
-        mappable = None
-        if kind == "parametric3d":
-            self.axes.plot(data.x, data.y, data.z, **line_options)
-        elif kind in ("plot2d", "parametric2d"):
-            if data.curves:
-                colors = tuple(LINE_COLORS.values())
-                first = colors.index(line_options["color"])
-                for index, curve in enumerate(data.curves):
-                    color = line_options["color"] if style.uniform_color else colors[(first + index) % len(colors)]
-                    options = dict(line_options, color=color)
-                    if data.curve_labels:
-                        options["label"] = data.curve_labels[index]
-                    self.axes.plot(data.x, curve, **options)
-                if data.curve_labels:
-                    self.axes.legend()
-            else:
-                if data.curve_labels:
-                    line_options["label"] = data.curve_labels[0]
-                self.axes.plot(data.x, data.y, **line_options)
-                if data.curve_labels:
-                    self.axes.legend()
+        mappable = self._draw_layer(data)
+        if kind == "parametric2d":
+            self.axes.set_aspect("equal", adjustable="box")
+        if not data.show_all or not data.layers:
             if kind == "plot2d":
                 self.axes.set_xlim(data.x[0], data.x[-1])
-            else:
-                self.axes.set_aspect("equal", adjustable="box")
-        else:
-            values = np.ma.masked_invalid(data.z)
-            if kind == "plot3d":
-                mappable = self.axes.plot_surface(data.x, data.y, values, cmap=style.colormap,
-                                                  rstride=1, cstride=1, linewidth=0)
-            elif kind == "density":
-                mappable = self.axes.pcolormesh(data.x, data.y, values, shading="auto", cmap=style.colormap)
-            else:
-                minimum, maximum = values.min(), values.max()
-                levels = np.unique(np.linspace(minimum, maximum, style.levels + 2)[1:-1])
-                levels = levels[(levels > minimum) & (levels < maximum)]
-                if levels.size:
-                    mappable = self.axes.contour(data.x, data.y, values, levels=levels,
-                                                 cmap=style.colormap, linewidths=style.line_width,
-                                                 linestyles=style.line_style, corner_mask=False)
-                else:
-                    self.axes.text(0.5, 0.5, "No contour levels",
-                                   transform=self.axes.transAxes, ha="center", va="center")
-            self.axes.set_xlim(data.x[0, 0], data.x[0, -1])
-            self.axes.set_ylim(data.y[0, 0], data.y[-1, 0])
+            if kind in ("plot3d", "density", "contour"):
+                self.axes.set_xlim(data.x[0, 0], data.x[0, -1])
+                self.axes.set_ylim(data.y[0, 0], data.y[-1, 0])
+            if data.layers:
+                # Preserve the first graph's view when adding subsequent artists.
+                self.axes.get_xlim()
+                self.axes.set_autoscale_on(False)
+                if spatial:
+                    self.axes.get_zlim()
+                    self.axes.set_autoscalez_on(False)
+        for layer in data.layers:
+            self._draw_layer(layer)
+        if self.axes.get_legend_handles_labels()[0]:
+            self.axes.legend()
         if mappable is not None and style.colorbar:
             self.colorbar = self.figure.colorbar(mappable, ax=self.axes)
         self.axes.set_xlabel(data.axis_names[0])
@@ -160,6 +133,47 @@ class PlotWidget(QWidget):
         layout.addWidget(self.canvas)
         layout.addWidget(PlotResizeHandle(self.canvas))
         self.apply_palette()
+
+    def _draw_layer(self, data: PlotData):
+        kind, style = data.plot_kind, data.style
+        line_options = {"color": LINE_COLORS[style.line_color], "linestyle": style.line_style,
+                        "linewidth": style.line_width}
+        mappable = None
+        if kind == "parametric3d":
+            self.axes.plot(data.x, data.y, data.z, **line_options)
+        elif kind in ("plot2d", "parametric2d"):
+            if data.curves:
+                colors = tuple(LINE_COLORS.values())
+                first = colors.index(line_options["color"])
+                for index, curve in enumerate(data.curves):
+                    color = line_options["color"] if style.uniform_color else colors[(first + index) % len(colors)]
+                    options = dict(line_options, color=color)
+                    if data.curve_labels:
+                        options["label"] = data.curve_labels[index]
+                    self.axes.plot(data.x, curve, **options)
+            else:
+                if data.curve_labels:
+                    line_options["label"] = data.curve_labels[0]
+                self.axes.plot(data.x, data.y, **line_options)
+        else:
+            values = np.ma.masked_invalid(data.z)
+            if kind == "plot3d":
+                mappable = self.axes.plot_surface(data.x, data.y, values, cmap=style.colormap,
+                                                  rstride=1, cstride=1, linewidth=0)
+            elif kind == "density":
+                mappable = self.axes.pcolormesh(data.x, data.y, values, shading="auto", cmap=style.colormap)
+            else:
+                minimum, maximum = values.min(), values.max()
+                levels = np.unique(np.linspace(minimum, maximum, style.levels + 2)[1:-1])
+                levels = levels[(levels > minimum) & (levels < maximum)]
+                if levels.size:
+                    mappable = self.axes.contour(data.x, data.y, values, levels=levels,
+                                                 cmap=style.colormap, linewidths=style.line_width,
+                                                 linestyles=style.line_style, corner_mask=False)
+                else:
+                    self.axes.text(0.5, 0.5, "No contour levels",
+                                   transform=self.axes.transAxes, ha="center", va="center")
+        return mappable
 
     def show_plot_menu(self, position):
         menu = QMenu(self)

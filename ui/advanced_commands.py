@@ -19,6 +19,7 @@ ADVANCED_GRAPH_COMMANDS = {
 }
 BASIC_GRAPH_COMMANDS = {"Plot": ("plot2d", 1, 1), "Plot3D": ("plot3d", 1, 2)}
 GRAPH_COMMANDS = {**BASIC_GRAPH_COMMANDS, **ADVANCED_GRAPH_COMMANDS}
+GRAPH_LAYOUT_COMMANDS = {"GraphicsRow", "Show"}
 
 _STYLE_OPTIONS = {
     "ColorMap": ("colormap", "string"),
@@ -182,8 +183,30 @@ def parse_graph_group(source: str) -> tuple[str, ...] | None:
     plots = _arguments(source)
     if not 2 <= len(plots) <= MAX_GROUP_PLOTS:
         raise ValueError(f"그래프 묶음에는 2~{MAX_GROUP_PLOTS}개의 그래프가 필요합니다.")
+    layers = 0
     for plot in plots:
-        if command_name(plot) not in GRAPH_COMMANDS:
+        name = command_name(plot)
+        if name not in GRAPH_COMMANDS and name != "Show":
             raise ValueError("그래프 묶음에는 지원하는 그래프 명령만 입력하세요.")
         _arguments(plot[plot.index("["):])
+        layers += len(parse_graph_overlay(plot)[0]) if name == "Show" else 1
+    if layers > MAX_GROUP_PLOTS:
+        raise ValueError(f"그래프 묶음에는 2~{MAX_GROUP_PLOTS}개의 그래프가 필요합니다.")
     return tuple(plots)
+
+
+def parse_graph_overlay(source: str) -> tuple[tuple[str, ...], bool] | None:
+    """Read Show graph arguments and the optional literal PlotRange->All."""
+    if command_name(source) != "Show":
+        return None
+    if len(source) > 8192 * MAX_GROUP_PLOTS:
+        raise ValueError("그래프 묶음 명령이 너무 깁니다.")
+    fields = _arguments(source[source.index("["):].rstrip())
+    show_all = bool(re.fullmatch(r"PlotRange\s*->\s*All", fields[-1]))
+    if show_all:
+        fields.pop()
+    if len(fields) == 1 and fields[0].startswith("{"):
+        fields = _arguments(fields[0])
+    if not 1 <= len(fields) <= MAX_GROUP_PLOTS or any(command_name(graph) not in GRAPH_COMMANDS for graph in fields):
+        raise ValueError("Show에는 그래프 명령 1~6개와 선택 옵션 PlotRange->All을 입력하세요.")
+    return tuple(fields), show_all

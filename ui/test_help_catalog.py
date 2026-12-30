@@ -27,7 +27,7 @@ class HelpSearchTests(unittest.TestCase):
         indexed = {entry.name: entry for entry in catalog}
         self.assertEqual(len(indexed), len(catalog))
         self.assertEqual(set(indexed), set(COMMAND_ARITIES) | set(GRAPH_COMMANDS) | {
-            "GraphicsRow", "Assignment", "Function definition", "%", "Out", "Part", "ReplaceAll",
+            "GraphicsRow", "Show", "Assignment", "Function definition", "%", "Out", "Part", "ReplaceAll",
             "Sin", "Cos", "Tan", "Sqrt", "Exp", "Log", "Abs", "ArcSin", "ArcCos", "ArcTan",
         })
         self.assertTrue(all(isinstance(entry, CommandHelp) and entry.signature
@@ -82,6 +82,12 @@ class HelpExampleTests(unittest.TestCase):
                     self.assertIsInstance(output, PlotGroup)
                     self.assertEqual(tuple(plot.plot_kind for plot in output.plots), ("plot2d", "density"))
                     self.assertEqual(len(session.history), 1)
+                    continue
+                if entry.name == "Show":
+                    self.assertIsInstance(output, PlotData)
+                    self.assertEqual(output.plot_kind, "plot2d")
+                    self.assertEqual(len(output.layers), 1)
+                    self.assertTrue(output.show_all)
                     continue
                 self.assertIsInstance(output, Output)
                 self.assertEqual(output.status, "OK", output.error)
