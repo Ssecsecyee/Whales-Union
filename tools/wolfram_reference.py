@@ -47,7 +47,7 @@ OPTION_PAGES = {
 }
 STYLES = {"Directive", "AbsoluteThickness", "Thickness", "RGBColor", "Dashing"}
 CONSTANTS = {"Blue", "Red", "Black", "Automatic", "None", "All"}
-COMMANDS = GRAPHS | MATH | {"GraphicsRow"}
+COMMANDS = GRAPHS | MATH | {"GraphicsRow", "Show"}
 NAMES = COMMANDS | SESSION.keys() | OPTIONS | STYLES | CONSTANTS | {"BarLegend"}
 MAX_BYTES = 2 * 1024 * 1024
 MAX_FORM = 256

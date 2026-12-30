@@ -12,7 +12,9 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPlainTextEdit, QVBoxLayout, QWidget
 
 from main import ExpressionEditor, NotebookWindow
-from advanced_commands import ADVANCED_GRAPH_COMMANDS, GRAPH_COMMANDS, _OPTIONS_BY_KIND, parse_advanced_command
+from advanced_commands import (
+    ADVANCED_GRAPH_COMMANDS, GRAPH_COMMANDS, GRAPH_LAYOUT_COMMANDS, _OPTIONS_BY_KIND, parse_advanced_command,
+)
 from commands import COMMAND_ARITIES, FUNCTION_ALIASES, parse_command
 from completion import COMMAND_HELP, attach, completion_entries
 from plot import COLOR_MAPS, LEGEND_VALUES, LINE_COLORS, LINE_STYLES, PlotStyle
@@ -26,7 +28,7 @@ class CatalogTests(unittest.TestCase):
     def test_context_and_parser_catalog_agree(self):
         root = completion_entries("")
         commands = {entry.name for entry in root if entry.opening == "["}
-        self.assertEqual(commands, set(COMMAND_ARITIES) | set(ADVANCED_GRAPH_COMMANDS))
+        self.assertEqual(commands, set(COMMAND_ARITIES) | set(ADVANCED_GRAPH_COMMANDS) | GRAPH_LAYOUT_COMMANDS)
         self.assertEqual(commands, set(COMMAND_HELP))
         self.assertEqual({entry.name for entry in root if entry.opening == "("}, set(FUNCTION_ALIASES))
         self.assertTrue(all(entry.signature and entry.help for entry in root))

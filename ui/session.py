@@ -29,7 +29,8 @@ from dataclasses import dataclass, replace
 from whales_union import Engine, Operation
 
 from advanced_commands import (
-    ADVANCED_GRAPH_COMMANDS, GRAPH_COMMANDS, parse_advanced_command, parse_graph_group,
+    ADVANCED_GRAPH_COMMANDS, GRAPH_COMMANDS, GRAPH_LAYOUT_COMMANDS, parse_advanced_command,
+    parse_graph_group, parse_graph_overlay,
 )
 from commands import (
     COMMAND_ARITIES, FUNCTION_ALIASES, _arguments, _range, _variable, command_name,
@@ -48,7 +49,7 @@ _TOKEN = re.compile(
     r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
     r"|[A-Za-z][A-Za-z0-9_]*|==|[^\s]"
 )
-_RESERVED = set(COMMAND_ARITIES) | set(GRAPH_COMMANDS) | {"GraphicsRow", "Out", "pi", "Pi", "E", "e"}
+_RESERVED = set(COMMAND_ARITIES) | set(GRAPH_COMMANDS) | GRAPH_LAYOUT_COMMANDS | {"Out", "pi", "Pi", "E", "e"}
 _REAL_FUNCTIONS = set(FUNCTION_ALIASES.values())
 _REAL_CONSTANTS = {"pi", "E"}
 _MAX_EXPRESSION = 8192
@@ -301,18 +302,31 @@ class NotebookSession:
         for index, source in enumerate(sources, 1):
             name = command_name(source)
             try:
-                if name not in GRAPH_COMMANDS:
-                    raise ValueError("지원하는 그래프 명령을 입력하세요.")
-                request = self._graph_request(source, name)
-                if isinstance(request, PlotSpec):
-                    data = sample_plot_spec(request)
-                else:
-                    data = sample_plot(request)
-                    data.axis_names = (*plot_axis_names(source), "z")
+                overlay = parse_graph_overlay(source)
+                data = self._sample_overlay(*overlay) if overlay is not None else self._sample_graph(source)
                 plots.append(data)
             except ValueError as exc:
                 raise ValueError(f"그래프 묶음의 {index}번째 항목 ({name}): {exc}") from exc
         return PlotGroup(tuple(plots))
+
+    def _sample_graph(self, source: str) -> PlotData:
+        name = command_name(source)
+        if name not in GRAPH_COMMANDS:
+            raise ValueError("지원하는 그래프 명령을 입력하세요.")
+        request = self._graph_request(source, name)
+        if isinstance(request, PlotSpec):
+            return sample_plot_spec(request)
+        data = sample_plot(request)
+        data.axis_names = (*plot_axis_names(source), "z")
+        return data
+
+    def _sample_overlay(self, sources: tuple[str, ...], show_all: bool) -> PlotData:
+        spatial = {"plot3d", "parametric3d"}
+        dimensions = {GRAPH_COMMANDS[command_name(source)][0] in spatial for source in sources}
+        if len(dimensions) != 1:
+            raise ValueError("Show에서 2D와 3D 그래프를 함께 겹칠 수 없습니다. GraphicsRow를 사용하세요.")
+        first, *layers = (self._sample_graph(source) for source in sources)
+        return replace(first, layers=tuple(layers), show_all=show_all)
 
     def _request(self, cell: Cell) -> Cell | PlotSpec:
         name = command_name(cell.text) if cell.kind == "math" else None
@@ -449,6 +463,9 @@ class NotebookSession:
                 output, kind = self._define(definition)
             elif cell.kind == "math" and (group := parse_graph_group(cell.text)) is not None:
                 output = self._sample_group(group)
+                kind = "plot"
+            elif cell.kind == "math" and (overlay := parse_graph_overlay(cell.text)) is not None:
+                output = self._sample_overlay(*overlay)
                 kind = "plot"
             else:
                 request = self._request(cell)

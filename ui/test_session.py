@@ -293,6 +293,23 @@ class SessionTests(unittest.TestCase):
         self.result("Out[1]", "2")
         self.result("f[3]", "6")
 
+    def test_show_layers_graphs_of_the_same_dimension_in_one_evaluation(self):
+        self.result("a=2", "2")
+        line = "Plot[a*x,{x,0,1}]"
+        surface = "Plot3D[x+y,{x,0,1},{y,0,1}]"
+        curve = "ParametricPlot3D[{t,t,a*t},{t,0,1},PlotStyle->Red]"
+        output = self.evaluate(f"Show[{{{surface},{curve}}}, PlotRange -> All]")
+        self.assertIsInstance(output, PlotData)
+        self.assertTrue(output.spatial and output.show_all)
+        self.assertEqual(len(output.layers), 1)
+        np.testing.assert_allclose(output.layers[0].z, 2 * output.layers[0].x)
+        grouped = self.evaluate(f"GraphicsRow[{{{line},Show[{surface},{curve}]}}]")
+        self.assertEqual(tuple(plot.spatial for plot in grouped.plots), (False, True))
+        self.assertEqual(self.session.history[-2:], (HistoryEntry("plot"), HistoryEntry("plot")))
+        self.assertEqual(self.evaluate(f"Show[{line},{surface}]").status, "INVALID_REQUEST")
+        self.assertEqual(self.evaluate(f"Show[{line},PlotRange->Automatic]").status, "INVALID_REQUEST")
+        self.assertEqual(self.evaluate("Show[Plot[x,{x,0,1}],Out[2]]").status, "INVALID_REQUEST")
+
     def test_parametric_plot_local_axis_and_literal_options(self):
         self.result("t=3", "3")
         self.result("blue=99", "99")

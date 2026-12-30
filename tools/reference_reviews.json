@@ -529,6 +529,18 @@
       ]
     }
   },
+  "Show": {
+    "version": "current",
+    "reviewed": "2026-12-30",
+    "section": "Usage / Details / Possible Issues",
+    "summary": "여러 그래픽의 프리미티브를 합치고 기본적으로 첫 그래프의 표시 옵션을 사용한다. PlotRange->All은 전체 표시 범위를 얻는 공식 형식이다. WU는 동일 차원의 직접 그래프 명령 1~6개와 이 옵션만 받는다.",
+    "scope": {
+      "Show": [
+        "Show[g1,g2,…] / Show[{g1,g2,…},PlotRange->All]",
+        "Show[Plot[Sin[x],{x,0,Pi}],Plot[Cos[x],{x,0,Pi},PlotStyle->Red],PlotRange->All]"
+      ]
+    }
+  },
   "Sin": {
     "version": "current",
     "reviewed": "2026-12-26",

@@ -11,8 +11,10 @@ from PySide6.QtGui import QColor, QFont, QPalette, QStandardItem, QStandardItemM
 from PySide6.QtGui import QSyntaxHighlighter, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import QApplication, QCompleter, QPlainTextEdit
 
-from advanced_commands import ADVANCED_GRAPH_COMMANDS, GRAPH_COMMANDS, PLOT_COLORS, _OPTIONS_BY_KIND, _STYLE_OPTIONS
-from commands import COMMAND_ARITIES, FUNCTION_ALIASES, command_name
+from advanced_commands import (
+    ADVANCED_GRAPH_COMMANDS, GRAPH_COMMANDS, PLOT_COLORS, _OPTIONS_BY_KIND, _STYLE_OPTIONS,
+)
+from commands import FUNCTION_ALIASES, command_name
 from locale_ui import tr
 from plot import COLOR_MAPS, LEGEND_VALUES, LINE_COLORS, LINE_STYLES, PlotStyle
 
@@ -35,6 +37,8 @@ COMMAND_HELP = {
     "Integrate": ("Integrate[expr,x] / Integrate[expr,{x,a,b}]", "부정적분 또는 정적분"),
     "Plot": ("Plot[expr,{x,a,b}]", "2D 함수 그래프 (복수 수식은 목록으로 입력)"),
     "Plot3D": ("Plot3D[expr,{x,a,b},{y,c,d}]", "3D 함수 그래프"),
+    "GraphicsRow": ("GraphicsRow[{g1,g2,…}]", "그래프 나란히 배치"),
+    "Show": ("Show[g1,g2,…]", "같은 차원의 그래프 합성"),
 }
 _GRAPH_HELP = {
     "parametric2d": "2D 매개변수 곡선", "parametric3d": "3D 매개변수 곡선",
@@ -184,7 +188,7 @@ def completion_entries(before: str, *, commands: bool = True) -> list[Completion
     entries = _functions(False)
     if commands and not before.strip():
         entries.extend(CompletionEntry(name, *COMMAND_HELP[name], "[", _ADVANCED_STYLE_HELP.get(name, ""))
-                       for name in (*COMMAND_ARITIES, *ADVANCED_GRAPH_COMMANDS))
+                       for name in COMMAND_HELP)
     return entries
 
 
@@ -198,7 +202,7 @@ class SyntaxHighlighter(QSyntaxHighlighter):
     def __init__(self, editor: QPlainTextEdit, *, commands: bool):
         super().__init__(editor.document())
         self.editor = editor
-        command_pattern = "|".join(map(re.escape, (*COMMAND_ARITIES, *ADVANCED_GRAPH_COMMANDS)))
+        command_pattern = "|".join(map(re.escape, COMMAND_HELP))
         functions = "|".join(map(re.escape, FUNCTION_ALIASES))
         self.patterns = [
             (r"[+*/^=,\-]", "operator"),
