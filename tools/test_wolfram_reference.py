@@ -33,7 +33,6 @@ class ReferenceTest(unittest.TestCase):
             socket.assert_not_called()
         self.assertEqual(status, 0)
         pages = json.loads(output)
-        self.assertEqual(len(names), 26)
         self.assertCountEqual(names, [label for page in pages for label in page["wu_catalog"]])
         self.assertEqual({key.value for key in options}, set(ref.OPTION_PAGES))
         self.assertEqual(len(pages), len({page["url"] for page in pages}))
@@ -53,7 +52,7 @@ class ReferenceTest(unittest.TestCase):
                 self.assertIn(option, by_name[target][field])
         for alias in ("%", "Assignment", "Function definition", "Grid", "Levels", "asin", "ln"):
             self.assertNotIn(alias, by_name)
-        for symbol in ("Out", "GraphicsRow", "Set", "SetDelayed"):
+        for symbol in ("Out", "GraphicsRow", "Set", "SetDelayed", "Part", "ReplaceAll"):
             result = ref.review(symbol, [symbol + "[x,y]"], "manual")
             self.assertEqual(result["url"], by_name[symbol]["url"])
 

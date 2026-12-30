@@ -27,7 +27,7 @@ class HelpSearchTests(unittest.TestCase):
         indexed = {entry.name: entry for entry in catalog}
         self.assertEqual(len(indexed), len(catalog))
         self.assertEqual(set(indexed), set(COMMAND_ARITIES) | set(GRAPH_COMMANDS) | {
-            "GraphicsRow", "Assignment", "Function definition", "%", "Out",
+            "GraphicsRow", "Assignment", "Function definition", "%", "Out", "Part", "ReplaceAll",
             "Sin", "Cos", "Tan", "Sqrt", "Exp", "Log", "Abs", "ArcSin", "ArcCos", "ArcTan",
         })
         self.assertTrue(all(isinstance(entry, CommandHelp) and entry.signature
@@ -56,6 +56,7 @@ class HelpExampleTests(unittest.TestCase):
             "Sin": "1", "Cos": "-1", "Tan": "1", "Sqrt": "3", "Exp": "1",
             "Log": "1", "ArcSin": "0", "ArcCos": "0", "ArcTan": "0",
             "Assignment": "5", "%": "25", "Out": "25",
+            "Part": "-1", "ReplaceAll": "True",
         }
         plots = {name: kind for name, (kind, _, _) in GRAPH_COMMANDS.items()}
         plots["Abs"] = "plot2d"

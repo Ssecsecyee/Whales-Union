@@ -43,6 +43,62 @@ class SessionTests(unittest.TestCase):
         self.result("a=10", "10")
         self.result("b", "5/3")
 
+    def test_solve_rules_can_be_selected_reused_and_verified(self):
+        self.result("Solve[x^2==2,x,Reals]", "{{x->-sqrt(2)}, {x->sqrt(2)}}")
+        self.result("x /. Out[1][[2]]", "sqrt(2)")
+        self.result("(x^2 == 2) /. Out[1][[2]]", "True")
+        self.result("ReplaceAll[x^2==3,Part[Out[1],-1]]", "False")
+        self.result("s=Solve[t^2==4,t]", "{{t->-2}, {t->2}}")
+        self.result("Part[s,1,1,2]+1", "-1")
+        self.result("s[[2]][[1]][[2]]+3", "5")
+        self.result("t^4 /. s", "{16, 16}")
+        self.result("t^2 /. {t->3,t->4}", "9")
+        for source in ("s[[0]]", "s[[3]]", "t /. s[[1,1,2]]", "Part[s,1.5]"):
+            with self.subTest(source=source):
+                self.assertEqual(self.evaluate(source).status, "INVALID_REQUEST")
+        self.result("s=7", "7")
+        self.result("s+1", "8")
+
+    def test_solve_rule_lists_distinguish_empty_universal_and_multiple_roots(self):
+        for source, status, display in (
+            ("Solve[x^2==-1,x,Reals]", "NO_REAL_ROOTS", "{}"),
+            ("Solve[x==x,x,Reals]", "ALL_REAL_NUMBERS", "{{}}"),
+            ("Solve[(x-1)^2==0,x,Reals]", "OK", "{{x->1}, {x->1}}"),
+        ):
+            output = self.evaluate(source)
+            self.assertEqual((output.status, output.expression), (status, display))
+        self.assertEqual(self.evaluate("Out[1][[1]]").status, "INVALID_REQUEST")
+        self.result("x /. Out[2][[1]]", "x")
+        self.result("x /. Out[3][[-1]]", "1")
+        self.result("Part[Solve[x^2==1,x],2,1,2]", "1")
+
+    def test_higher_derivatives_preserve_domain_and_accept_zero(self):
+        self.result("D[x^4,{x,3}]", "24*x")
+        self.result("D[Sin[x],{x,4}]", "sin(x)")
+        self.result("D[x^4,{x,0}]", "x^4")
+        self.result("D[x,{x,12}]", "0")
+        self.result("D[x^2,{x,1}]", "2*x")
+        self.assertIn("x > 0", self.result("D[Log[x],{x,2}]", "-1/x^2").conditions)
+        for source in ("D[x,{x,-1}]", "D[x,{x,13}]", "D[x,{x,2/3}]", "D[x,{x,y}]"):
+            with self.subTest(source=source):
+                self.assertEqual(self.evaluate(source).status, "INVALID_REQUEST")
+
+    def test_solve_and_higher_derivative_source_replays_after_document_round_trip(self):
+        cells = [Cell(text=source) for source in (
+            "s=Solve[x^2==4,x]", "x /. s[[2]]", "D[x^4,{x,3}]", "(x^2==4) /. Out[1][[2]]",
+        )]
+        for cell in cells:
+            cell.output = self.session.evaluate(cell)
+            self.assertEqual(cell.output.status, "OK", cell.output.error)
+        expected = [cell.output.expression for cell in cells]
+        with TemporaryDirectory() as directory:
+            document = Path(directory) / "solve.wun"
+            document.write_bytes(encode(cells))
+            restored = load(document)
+            self.assertEqual([cell.output.expression for cell in restored], expected)
+            self.session.reset()
+            self.assertEqual([self.session.evaluate(cell).expression for cell in restored], expected)
+
     def test_identifier_boundaries_and_precedence(self):
         self.result("a=2+3", "5")
         self.result("ab=7", "7")

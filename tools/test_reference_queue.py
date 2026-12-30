@@ -34,17 +34,17 @@ class ReferenceQueueTests(unittest.TestCase):
         self.assertEqual([(t["symbol"], t["reason"]) for t in tasks], [("PlotStyle", "scope")])
 
     def test_duplicate_candidates_and_shared_pages(self):
-        inputs = ["Out", "%", "ReplaceAll", queue.BASE + "ReplaceAll.html#examples",
-                  "ReplaceAll.html?view=all", "Solve", "SetDelayed", "Function definition"]
+        inputs = ["Out", "%", "Reduce", queue.BASE + "Reduce.html#examples",
+                  "Reduce.html?view=all", "Solve", "SetDelayed", "Function definition"]
         tasks = list(queue.plan(self.items, self.records, inputs))
-        self.assertEqual([(t["symbol"], t["reason"]) for t in tasks], [("ReplaceAll", "new")])
+        self.assertEqual([(t["symbol"], t["reason"]) for t in tasks], [("Reduce", "new")])
         self.assertEqual(tasks[0]["scope"], {})
 
     def test_extension_of_a_reviewed_symbol_is_not_skipped_or_marked_as_supported(self):
-        forms = [("D", "D[expr,x]"), ("D", "D[expr,{x,n}]"), ("D", "D[expr,{x,n}]")]
+        forms = [("D", "D[expr,x]"), ("D", "D[expr,{x,n},{y,m}]"), ("D", "D[expr,{x,n},{y,m}]")]
         work = list(queue.plan(self.items, self.records, forms=forms))
         self.assertEqual(len(work), 1)
-        self.assertEqual(work[0]["forms"], ["D[expr,{x,n}]"])
+        self.assertEqual(work[0]["forms"], ["D[expr,{x,n},{y,m}]"])
         self.assertEqual(work[0]["reason"], "form")
         self.records["D"]["extra_forms"] = work[0]["forms"]
         self.assertEqual(list(queue.plan(self.items, self.records, forms=forms)), [])
