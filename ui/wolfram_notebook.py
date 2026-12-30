@@ -1,10 +1,11 @@
 """Interchange a static subset of Wolfram Notebook expressions without evaluation."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from os import fstat
 import re
 
 from notebook import Cell
+from saved_graphic import MAX_SAVED_GRAPHS, MAX_SAVED_LINES, MAX_SAVED_POINTS, SavedGraphic
 
 
 MAX_BYTES = 4 * 1024 * 1024
@@ -24,6 +25,8 @@ _NAMED = {
 _INPUT_STYLES = {"Input", "Code"}
 _TEXT_STYLES = {"Text", "Title", "Subtitle", "Subsubtitle", "Section", "Subsection",
                 "Subsubsection", "Item", "Subitem"}
+_GRAPHIC_NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)`?(?:\*\^[+-]?[0-9]+)?")
+_STATIC_STYLES = ("RGBColor", "GrayLevel", "Hue", "AbsoluteThickness", "Thickness", "Opacity", "Dashing")
 
 
 class MathematicaSizeLimit(ValueError):
@@ -122,6 +125,55 @@ class _Syntax:
             return _unquote(self.tokens[first], formula=formula)
         return None
 
+    def saved_graphic(self, span):
+        box = self.call(span, "BoxData")
+        if not box or len(box) != 1:
+            return None
+        args = self.call(box[0], "GraphicsBox")
+        dimension = 2
+        if not args:
+            dimension = 3
+            args = self.call(box[0], "Graphics3DBox")
+        if not args:
+            return None
+
+        lines = []
+        point_count = 0
+
+        def visit(part):
+            nonlocal point_count
+            pieces = self.items(part)
+            if pieces is not None:
+                for piece in pieces:
+                    visit(piece)
+                return
+            if any(self.call(part, name) is not None for name in _STATIC_STYLES):
+                return
+            line_args = self.call(part, "LineBox")
+            points = self.items(line_args[0]) if line_args and len(line_args) == 1 else None
+            if points is None or len(lines) >= MAX_SAVED_LINES or point_count + len(points) > MAX_SAVED_POINTS:
+                raise ValueError("Unsupported saved graph geometry")
+            coordinates = []
+            for point in points:
+                values = self.items(point)
+                if values is None or len(values) != dimension:
+                    raise ValueError("Invalid saved graph coordinate")
+                point_values = []
+                for start, end in values:
+                    token = self.tokens[start] if start + 1 == end else ""
+                    if len(token) > 40 or not _GRAPHIC_NUMBER.fullmatch(token):
+                        raise ValueError("Invalid saved graph coordinate")
+                    point_values.append(float(token.replace("`", "").replace("*^", "e")))
+                coordinates.append(tuple(point_values))
+            lines.append(tuple(coordinates))
+            point_count += len(points)
+
+        try:
+            visit(args[0])
+            return SavedGraphic(dimension, tuple(lines))
+        except ValueError:
+            return None
+
     def content(self, span, *, formula=False):
         value = self.string(span, formula=formula)
         if value is not None:
@@ -193,9 +245,10 @@ def read_nb(path):
     outputs = 0
     skipped_outputs = 0
     imported = 0
+    imported_graphics = 0
 
     def visit(siblings):
-        nonlocal skipped, outputs, skipped_outputs, imported
+        nonlocal skipped, outputs, skipped_outputs, imported, imported_graphics
         previous_input = None
         for entry in siblings:
             args = syntax.call(entry, "Cell")
@@ -210,13 +263,19 @@ def read_nb(path):
             if style == "Output":
                 outputs += 1
                 value = syntax.cell_content(args[0]) if previous_input is not None else None
-                if value is None or "\0" in value:
+                if value is not None and "\0" not in value:
+                    previous_input.mathematica_outputs.append(value)
+                elif (previous_input is not None and imported_graphics < MAX_SAVED_GRAPHS
+                      and (graphic := syntax.saved_graphic(args[0])) is not None):
+                    index = len(previous_input.mathematica_outputs) + len(previous_input.mathematica_graphics)
+                    previous_input.mathematica_graphics.append(replace(graphic, output_index=index))
+                    imported_graphics += 1
+                else:
                     skipped += 1
                     skipped_outputs += 1
                     if previous_input is not None:
                         previous_input.mathematica_hidden_outputs += 1
                     continue
-                previous_input.mathematica_outputs.append(value)
             else:
                 if style not in ("Print", "Message"):
                     previous_input = None

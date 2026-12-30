@@ -1189,6 +1189,53 @@ window.close()
             self.assertTrue(saved.isVisible())
             self.assertEqual(source.read_text(encoding="utf-8"), data)
 
+    def test_saved_mathematica_graph_shows_inline_and_reopens_without_execution(self):
+        window = self.window
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "sample.nb"
+            native = Path(folder) / "saved-graphic.wun"
+            source.write_text('Notebook[{Cell["unavailable[x]","Input"],'
+                              'Cell[BoxData[Graphics3DBox[LineBox[{{0,0,0},{1,2,3}}]]],"Output"]}]',
+                              encoding="utf-8")
+            self.assertTrue(window.open_path(source))
+            self.app.processEvents()
+            plot = window.cells[0].findChild(QWidget, "mathematicaSavedGraphic")
+            self.assertTrue(plot.isVisible())
+            self.assertEqual(plot.axes.name, "3d")
+            self.assertEqual(len(plot.axes.lines), 1)
+            self.assertTrue(window.write_path(native))
+            self.assertTrue(window.open_path(native))
+            plot = window.cells[0].findChild(QWidget, "mathematicaSavedGraphic")
+            np.testing.assert_array_equal(plot.axes.lines[0].get_data_3d()[2], [0, 3])
+            self.assertEqual(window.session.history, ())
+            self.assertIsNone(window.worker)
+
+    def test_show_uses_one_canvas_and_can_expand_view_to_all_layers(self):
+        window = self.window
+        graphs = "Plot[x,{x,0,1}],Plot[2*x,{x,2,3},PlotStyle->Red]"
+        spatial = ("Show[Plot3D[x+y,{x,0,1},{y,0,1}],"
+                   "ParametricPlot3D[{t,t,4t},{t,0,1},PlotStyle->Red],PlotRange->All]")
+        window.reset_document([Cell(text=f"Show[{graphs}]"),
+                               Cell(text=f"Show[{graphs},PlotRange->All]"), Cell(text=spatial)])
+        window.run_all()
+        self.wait_for_engine()
+        first, whole, overlay = (widget.plot_widget.axes for widget in window.cells)
+        self.assertEqual(len(first.lines), 2)
+        self.assertEqual(len(whole.lines), 2)
+        self.assertEqual(first.get_xlim(), (0, 1))
+        self.assertGreaterEqual(whole.get_xlim()[1], 3)
+        self.assertEqual(overlay.name, "3d")
+        self.assertEqual(len(overlay.lines), 1)
+        self.assertEqual(len(overlay.collections), 1)
+        self.assertGreaterEqual(overlay.get_zlim()[1], 4)
+        self.assertEqual(window.session.history, (HistoryEntry("plot"),) * 3)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "show.wun"
+            self.assertTrue(window.write_path(path))
+            self.assertTrue(window.open_path(path))
+            self.wait_for_engine()
+            self.assertEqual(len(window.cells[2].plot_widget.axes.lines), 1)
+
     def test_mathematica_distinguishes_absent_and_unsupported_saved_outputs(self):
         from wolfram_notebook import MAX_BYTES
 

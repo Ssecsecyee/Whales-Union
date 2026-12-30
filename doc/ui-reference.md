@@ -229,6 +229,10 @@ WU-00이 동일 입력과 조작을 재현하는 기준을 관리한다. WU-07�
 
 공식 기준은 [GraphicsRow](https://reference.wolfram.com/language/ref/GraphicsRow.html), [Show](https://reference.wolfram.com/language/ref/Show.html), [Rotate, Pan and Zoom 3D Graphics](https://reference.wolfram.com/language/workflow/RotatePanAndZoom3DGraphics.html)를 사용한다.
 
+v0.6.0에서 `Show[Plot3D[x+y,{x,0,1},{y,0,1}],ParametricPlot3D[{t,t,2t},{t,0,1}],PlotRange->All]`은 하나의 3D 좌표축에 곡면과 곡선을 표시한다. 동일 차원의 그래프 명령에 한해 개별 인수와 목록을 지원한다. 기본 범위는 첫 그래프의 범위를 사용하며, 혼합 차원과 그래프 이력 참조는 Whales Union에서 `INVALID_REQUEST`다. 명령과 렌더러를 회귀 테스트했으며 Mathematica 실앱 동작 및 공식 오류 이름 대조는 미확인이다. [Show](https://reference.wolfram.com/language/ref/Show.html)
+
+저장 그래프 회귀 테스트는 `Notebook`의 `BoxData`에서 두 점 이상으로 이뤄진 `LineBox`의 2D·3D 정적 위치를 읽고 `.wun`을 다시 열어 확인한다. 정적 좌표만 읽으며 압축·동적 자료는 미지원 출력 개수에 포함한다. Wolfram 문서는 그래프의 상자 표현과 2D·3D 좌표 개념을 확인하는 근거다. 상자 심볼별 전용 페이지와 Mathematica 실앱에서 저장한 파일 대조는 미확인이다. [Notebook](https://reference.wolfram.com/language/ref/Notebook) · [ToBoxes](https://reference.wolfram.com/language/ref/ToBoxes.html) · [Line](https://reference.wolfram.com/language/ref/Line.html)
+
 Whales Union `80818f1`에서 `f[x_]:=x^3` → `D[f[x],x]` → `Plot[Out[2],{x,-2,2}]`를 실행했다. 그래프 표본이 (3x^2)와 일치했고 저장·재열기 뒤에도 복원됐다. 탄젠트 특이점은 간격으로 나타났고 `Show` 입력은 미지원으로 반환됐다. Mathematica 실앱 대조 결과는 별도 실행 후 기록한다.
 
 ## 10. 첫 공개판 문법 호환 조사와 후속 업데이트 분류

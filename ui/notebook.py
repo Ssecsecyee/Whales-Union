@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from whales_union import Operation, Result, Status
+from saved_graphic import MAX_SAVED_GRAPHS, SavedGraphic
 
 
 FORMAT = "whales-union-notebook"
@@ -98,6 +99,7 @@ class Cell:
     direct_view: str = ""
     mathematica_outputs: list[str] = field(default_factory=list)
     mathematica_hidden_outputs: int = 0
+    mathematica_graphics: list[SavedGraphic] = field(default_factory=list)
 
     @property
     def direct_mode(self) -> str:
@@ -164,15 +166,25 @@ class Cell:
         hidden_outputs = data.get("mathematica_hidden_outputs", 0) if version == VERSION and kind == "math" else 0
         if type(hidden_outputs) is not int or hidden_outputs < 0:
             raise ValueError("저장된 출력 개수가 올바르지 않습니다.")
+        has_math_results = version == VERSION and kind == "math"
+        result_texts = [string(item) for item in items(data.get("mathematica_outputs", []))] if has_math_results else []
+        graphic_records = items(data.get("mathematica_graphics", [])) if has_math_results else []
+        if len(graphic_records) > MAX_SAVED_GRAPHS:
+            raise ValueError("저장 그래프 개수가 한도를 넘었습니다.")
+        graphics = [SavedGraphic.from_dict(record) for record in graphic_records]
+        graphic_indices = {graphic.output_index for graphic in graphics}
+        if (len(graphic_indices) != len(graphics)
+                or max(graphic_indices, default=-1) >= len(result_texts) + len(graphics)):
+            raise ValueError("저장 그래프의 출력 순서가 올바르지 않습니다.")
         return cls(
             kind, string(data["text"]), operation, string(data["variable"]),
             string(data["lower"]), string(data["upper"]),
             Output.from_dict(output) if output is not None and kind != "text" else None,
             fraction_view=fraction_view,
             direct_view=direct_view,
-            mathematica_outputs=[string(item) for item in items(data.get("mathematica_outputs", []))]
-            if version == VERSION and kind == "math" else [],
+            mathematica_outputs=result_texts,
             mathematica_hidden_outputs=hidden_outputs,
+            mathematica_graphics=graphics,
             **plot_fields,
         )
 
@@ -185,9 +197,12 @@ class CellGroup:
 
 
 def encode(cells: list[Cell], groups: Sequence[CellGroup] = ()) -> bytes:
+    if sum(len(cell.mathematica_graphics) for cell in cells) > MAX_SAVED_GRAPHS:
+        raise ValueError("저장 그래프 개수가 한도를 넘었습니다.")
     records = [asdict(cell) for cell in cells]
     for record in records:
-        for field in ("fraction_view", "direct_view", "mathematica_outputs", "mathematica_hidden_outputs"):
+        for field in ("fraction_view", "direct_view", "mathematica_outputs",
+                      "mathematica_hidden_outputs", "mathematica_graphics"):
             if not record[field]:
                 del record[field]
     document = {"format": FORMAT, "version": VERSION, "cells": records}
@@ -208,6 +223,8 @@ def load_document(path: Path) -> tuple[list[Cell], list[CellGroup]]:
         if data["format"] != FORMAT or type(version) is not int or version not in (1, VERSION):
             raise ValueError("지원하지 않는 노트북 형식 또는 버전입니다.")
         cells = [Cell.from_dict(cell, version) for cell in items(data["cells"])]
+        if sum(len(cell.mathematica_graphics) for cell in cells) > MAX_SAVED_GRAPHS:
+            raise ValueError("저장 그래프 개수가 한도를 넘었습니다.")
         groups = []
         previous = -1
         if version == VERSION:

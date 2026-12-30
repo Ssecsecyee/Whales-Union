@@ -93,6 +93,26 @@ Notebook[{
         self.assertEqual(error.exception.size, size)
         self.assertEqual(error.exception.limit, MAX_BYTES)
 
+    def test_static_line_graphics_preserve_order_without_importing_active_or_encoded_boxes(self):
+        data = b'''Notebook[{
+          Cell[BoxData["x"],"Input"],
+          Cell[BoxData[GraphicsBox[{RGBColor[1,0,0],LineBox[{{0,0},{1.0`,2*^0}}]}]],"Output"],
+          Cell[BoxData["5"],"Output"],
+          Cell[BoxData[Graphics3DBox[LineBox[{{0,0,0},{1,2,3}}]]],"Output"],
+          Cell[BoxData[GraphicsBox[LineBox[CompressedData["unread"]]]],"Output"],
+          Cell[BoxData[GraphicsBox[{LineBox[{{0,0},{1,1}}],DynamicBox[Run["ignored"]]}]],"Output"]
+        }]'''
+        cells, report = self.read(data)
+        (cell,) = cells
+        self.assertEqual(report, ImportReport(2, 5, 2))
+        self.assertEqual(cell.mathematica_outputs, ["5"])
+        self.assertEqual(cell.mathematica_hidden_outputs, 2)
+        planar, spatial = cell.mathematica_graphics
+        self.assertEqual((planar.output_index, spatial.output_index), (0, 2))
+        self.assertEqual(planar.lines, (((0, 0), (1, 2)),))
+        self.assertEqual(spatial.lines, (((0, 0, 0), (1, 2, 3)),))
+        self.assertFalse(cell.has_saved_result)
+
     def test_utf16_and_malformed_documents(self):
         data = 'Notebook[{Cell["한글", "Text"]}]'.encode("utf-16")
         self.assertEqual(self.read(data)[0][0].text, "한글")
