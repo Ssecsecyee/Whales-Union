@@ -1,13 +1,13 @@
-name: v0.4.x Windows installer acceptance
+name: v0.5.0 and v0.6.0 Windows installer acceptance
 on:
   push:
-    branches: [qa/v0.4.x-installers]
+    branches: [qa/v0.5-v0.6-installers]
 jobs:
   acceptance:
     strategy:
       fail-fast: false
       matrix:
-        version: ['0.4.1', '0.4.2', '0.4.3']
+        version: ['0.5.0', '0.6.0']
     runs-on: windows-2022
     timeout-minutes: 12
     permissions:
@@ -61,6 +61,7 @@ jobs:
           $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WhalesUnion.Notebook_is1'
           $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'Whales Union.lnk'
           $group = "WhalesUnion-v$env:WU_QA_VERSION-QA"
+          if ((Get-Item -LiteralPath $setup).VersionInfo.ProductVersion.Trim() -ne $env:WU_QA_VERSION) { throw 'Wrong setup version' }
           if ((Test-Path $key) -or (Test-Path -LiteralPath $link)) { throw 'Existing installation found' }
           if (!(Get-NetFirewallProfile | Where-Object Enabled)) { throw 'Windows firewall is disabled' }
           Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $root 'zip')
