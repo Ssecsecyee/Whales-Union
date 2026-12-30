@@ -98,6 +98,7 @@ class Cell:
     direct_view: str = ""
     mathematica_outputs: list[str] = field(default_factory=list)
     mathematica_hidden_outputs: int = 0
+    derivative_order: int = field(default=1, repr=False)
 
     @property
     def direct_mode(self) -> str:
@@ -130,12 +131,29 @@ class Cell:
 
     def evaluate(self, engine) -> Output:
         operation = Operation[self.operation]
+        if operation == Operation.DIFFERENTIATE and self.derivative_order != 1:
+            return self._differentiate_repeatedly(engine)
         return Output.from_result(engine.execute(
             operation, self.text,
             variable=(self.variable.strip() or None) if operation in VARIABLE_OPERATIONS else None,
             lower=self.lower if operation == Operation.DEFINITE_INTEGRAL else None,
             upper=self.upper if operation == Operation.DEFINITE_INTEGRAL else None,
         ))
+
+    def _differentiate_repeatedly(self, engine) -> Output:
+        order = self.derivative_order
+        source = self.text
+        conditions = {}
+        operation = Operation.DIFFERENTIATE if order else Operation.NORMALIZE_CALCULUS
+        for _ in range(max(1, order)):
+            result = engine.execute(operation, source, variable=self.variable)
+            if result.status != Status.OK:
+                return Output.from_result(result)
+            conditions.update(dict.fromkeys(result.conditions))
+            source = result.expression
+        output = Output.from_result(result)
+        output.conditions = list(conditions)
+        return output
 
     @classmethod
     def from_dict(cls, data: dict, version: int) -> Cell:
@@ -187,6 +205,7 @@ class CellGroup:
 def encode(cells: list[Cell], groups: Sequence[CellGroup] = ()) -> bytes:
     records = [asdict(cell) for cell in cells]
     for record in records:
+        del record["derivative_order"]
         for field in ("fraction_view", "direct_view", "mathematica_outputs", "mathematica_hidden_outputs"):
             if not record[field]:
                 del record[field]

@@ -6,8 +6,7 @@ capture their values immediately; functions resolve globals and history
 references at call time. Formal parameters and command variables shadow
 global definitions. A name can be redefined within its original kind.
 The SOLVE operation retains equation syntax rather than defining names.
-Only explicit scalar results without domain conditions or roots can be
-referenced. Their expressions are snapshots, as are variable values.
+Scalar references and explicitly selected Solve rule values are snapshots.
 Out[n] indexes all non-text evaluation attempts (including failures, plots
 and function definitions). Out[-n] counts back n attempts. % is Out[-1].
 Non-scalar entries are never skipped when resolving a reference.
@@ -32,11 +31,12 @@ from advanced_commands import (
     ADVANCED_GRAPH_COMMANDS, GRAPH_COMMANDS, parse_advanced_command, parse_graph_group,
 )
 from commands import (
-    COMMAND_ARITIES, FUNCTION_ALIASES, _arguments, _range, _variable, command_name,
+    COMMAND_ARITIES, FUNCTION_ALIASES, _arguments, _range, _variable, command_name, derivative_spec,
     normalize_expression, parse_command, plot_axis_names,
 )
 from notebook import Cell, Output, PLOT_KINDS, VARIABLE_OPERATIONS
 from plot import MAX_CURVES, PlotData, PlotGroup, PlotSpec, sample_plot, sample_plot_spec
+from solve_values import Rule, Value, display, part, split_top_level
 
 
 _IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
@@ -48,7 +48,12 @@ _TOKEN = re.compile(
     r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
     r"|[A-Za-z][A-Za-z0-9_]*|==|[^\s]"
 )
-_RESERVED = set(COMMAND_ARITIES) | set(GRAPH_COMMANDS) | {"GraphicsRow", "Out", "pi", "Pi", "E", "e"}
+_RESERVED = set(COMMAND_ARITIES) | set(GRAPH_COMMANDS) | {
+    "GraphicsRow", "Out", "Part", "ReplaceAll", "pi", "Pi", "E", "e",
+}
+_HISTORY_REFERENCE = re.compile(r"Out\s*\[\s*(-?[0-9]{1,12})\s*\]|%")
+_REFERENCE = re.compile(_HISTORY_REFERENCE.pattern + r"|[A-Za-z][A-Za-z0-9_]*")
+_PART_SUFFIX = re.compile(r"\s*\[\[([+\-0-9, \t]+)\]\]")
 _REAL_FUNCTIONS = set(FUNCTION_ALIASES.values())
 _REAL_CONSTANTS = {"pi", "E"}
 _MAX_EXPRESSION = 8192
@@ -67,6 +72,7 @@ class HistoryEntry:
 
     kind: str
     expression: str | None = None
+    value: Value | None = None
 
 
 def _name(value: str) -> str:
@@ -120,6 +126,7 @@ class NotebookSession:
 
     def reset(self) -> None:
         self._variables: dict[str, str] = {}
+        self._values: dict[str, Value] = {}
         self._functions: dict[str, _Function] = {}
         self._history: list[HistoryEntry] = []
 
@@ -127,11 +134,14 @@ class NotebookSession:
     def history(self) -> tuple[HistoryEntry, ...]:
         return tuple(self._history)
 
-    def _previous(self, index: int = -1) -> str:
+    def _entry(self, index: int) -> HistoryEntry:
         position = len(self._history) + index if index < 0 else index - 1
         if not 0 <= position < len(self._history):
             raise ValueError("해당 실행 번호의 결과가 없습니다.")
-        entry = self._history[position]
+        return self._history[position]
+
+    def _previous(self, index: int = -1) -> str:
+        entry = self._entry(index)
         if entry.expression is not None:
             return entry.expression
         if entry.kind == "plot":
@@ -176,7 +186,24 @@ class NotebookSession:
                 pieces.append("*")
 
             end_token = token
-            if call:
+            part_end = None
+            if token in self._values or token in ("%", "Out", "Part", "Solve"):
+                call_end = token in ("Out", "Part", "Solve") and next_token == "["
+                reference_end = _group_end(tokens, index + 1) if call_end else index
+                if token == "Part" and call_end:
+                    part_end = reference_end
+                if tokens[reference_end + 1:reference_end + 3] == ["[", "["]:
+                    while tokens[reference_end + 1:reference_end + 3] == ["[", "["]:
+                        reference_end = _group_end(tokens, reference_end + 1)
+                    part_end = reference_end
+            if part_end is not None:
+                value = self._selected_value(source[matches[index].start():matches[part_end].end()])
+                if not isinstance(value, str) or value in ("True", "False"):
+                    raise ValueError("스칼라 수식에는 Part로 규칙의 값을 선택하세요.")
+                piece = f"({value})"
+                index = part_end
+                end_token = ")"
+            elif call:
                 end = _group_end(tokens, index + 1)
                 arguments = _arguments(source[matches[index + 1].start():matches[end].end()])
                 if token == "Out":
@@ -217,6 +244,8 @@ class NotebookSession:
                 piece = token if value == token else f"({value})"
             elif token in self._variables:
                 piece = f"({self._variables[token]})"
+            elif token in self._values:
+                raise ValueError("스칼라 수식에는 Part로 규칙의 값을 선택하세요.")
             elif token in ("Pi", "π"):
                 piece = "pi"
             elif _is_number(token) and not numeric and not re.fullmatch(r"[0-9]+", token):
@@ -257,7 +286,9 @@ class NotebookSession:
         if numeric or (name == "Integrate" and fields[1].startswith("{")):
             ranges = [_range(field) for field in fields[1:]]
             variables = [variable for variable, _, _ in ranges]
-        elif name in ("D", "Integrate", "Factor", "Solve"):
+        elif name == "D":
+            variables = [derivative_spec(fields[1])[0]]
+        elif name in ("Integrate", "Factor", "Solve"):
             variables = [_variable(fields[1]) if len(fields) > 1 else "x"]
 
         fields[0] = self._expand(fields[0], self._bound_scope(variables), numeric=numeric)
@@ -373,23 +404,194 @@ class NotebookSession:
             Operation.NORMALIZE_CALCULUS, source, variable=variable,
         ))
 
-    def _define(self, match: re.Match[str]) -> tuple[Output, str]:
+    def _selected_value(self, source: str, depth: int = 0) -> Value:
+        if depth >= _MAX_DEPTH or len(source) > _MAX_EXPRESSION:
+            raise ValueError("Part 입력이 너무 복잡합니다.")
+        command = command_name(source)
+        if command in ("Part", "Solve"):
+            head, tail = self._call_prefix(source)
+            if command == "Part":
+                fields = _arguments(head[head.index("["):])
+                if len(fields) < 2:
+                    raise ValueError("Part에는 해집합과 정수 위치를 입력하세요.")
+                value = part(self._selected_value(fields[0], depth + 1), fields[1:])
+            else:
+                output, value = self._solve(self._command(head, command))
+                if value is None:
+                    raise ValueError(output.error)
+        else:
+            reference = _REFERENCE.match(source)
+            if reference is None:
+                raise ValueError("Solve 결과나 규칙을 입력하세요.")
+            name = reference[0]
+            history = _HISTORY_REFERENCE.fullmatch(name)
+            if history:
+                index = int(history[1]) if history[1] is not None else -1
+                entry = self._entry(index)
+                value = entry.value if entry.value is not None else self._previous(index)
+            elif name in self._values:
+                value = self._values[name]
+            else:
+                raise ValueError("Solve 결과나 규칙을 입력하세요.")
+            tail = source[reference.end():]
+        while tail.strip():
+            suffix = _PART_SUFFIX.match(tail)
+            if suffix is None:
+                raise ValueError("Part에는 정수 위치를 입력하세요.")
+            value = part(value, [index.strip() for index in suffix[1].split(",")])
+            tail = tail[suffix.end():]
+        return value
+
+    @staticmethod
+    def _call_prefix(source: str) -> tuple[str, str]:
+        matches = list(_TOKEN.finditer(source))
+        end_index = _group_end([match[0] for match in matches], 1)
+        end = matches[end_index].end()
+        return source[:end], source[end:]
+
+    def _solve(self, request: Cell) -> tuple[Output, Value | None]:
+        output = request.evaluate(self._engine)
+        if output.status == "OK":
+            roots = output.roots
+            # Native EquationResult lists distinct roots. Solve's rule list
+            # includes both copies of a double root of a quadratic.
+            if len(roots) == 1 and any(step["rule_id"] == "QUADRATIC_FORMULA" for step in output.steps):
+                roots = roots * 2
+            values = tuple((Rule(request.variable, root),) for root in roots)
+        elif output.status == "NO_REAL_ROOTS":
+            values = ()
+        elif output.status == "ALL_REAL_NUMBERS":
+            values = ((),)
+        else:
+            return output, None
+        output.expression = display(values)
+        return output, values
+
+    def _rules(self, source: str, depth: int = 0) -> Value:
+        if depth >= _MAX_DEPTH:
+            raise ValueError("치환 규칙이 너무 복잡합니다.")
+        if re.fullmatch(r"\{\s*\}", source):
+            return ()
+        if source.startswith("{"):
+            return tuple(self._rules(item, depth + 1) for item in _arguments(source))
+        fields = split_top_level(source, "->")
+        if len(fields) == 2:
+            name = _name(fields[0])
+            expression = normalize_expression(self._expand(fields[1]))
+            return Rule(name, expression)
+        if len(fields) > 2:
+            raise ValueError("치환 규칙은 변수 -> 값 형식으로 입력하세요.")
+        return self._selected_value(source)
+
+    def _apply_rules(self, expression: str, rules: Value) -> tuple[Output, Value | None]:
+        if isinstance(rules, tuple) and rules and all(isinstance(item, tuple) for item in rules):
+            values: list[Value] = []
+            conditions = {}
+            for group in rules:
+                output, value = self._apply_rules(expression, group)
+                if output.status != "OK":
+                    return output, None
+                values.append(value if value is not None else output.expression)
+                conditions.update(dict.fromkeys(output.conditions))
+            result = tuple(values)
+            output = Output("OK", expression=display(result), conditions=list(conditions))
+            return output, None if conditions else result
+        if isinstance(rules, Rule):
+            rules = (rules,)
+        if not isinstance(rules, tuple) or not all(isinstance(rule, Rule) for rule in rules):
+            raise ValueError("ReplaceAll에는 변수 -> 값 규칙이나 Solve 결과를 입력하세요.")
+        scope = {}
+        for rule in rules:
+            scope.setdefault(rule.variable, rule.expression)
+        expression = expression.strip()
+        if expression.startswith("(") and expression.endswith(")"):
+            tokens = [match[0] for match in _TOKEN.finditer(expression)]
+            if _group_end(tokens, 0) == len(tokens) - 1:
+                expression = expression[1:-1].strip()
+        sides = split_top_level(expression, "==")
+        if len(sides) == 2:
+            left, right = (self._expand(side, scope) for side in sides)
+            residual = normalize_expression(f"({left})-({right})")
+            result = self._evaluate_scalar(residual, Operation.EXPAND)
+            if result.status != "OK":
+                return result, None
+            if result.conditions or (_IDENTIFIER.search(result.expression) and result.expression != "0"):
+                raise ValueError("치환 뒤 등식은 정확한 실수 상수식으로 확인할 수 있어야 합니다.")
+            result.expression = "True" if result.expression == "0" else "False"
+            return result, result.expression
+        if len(sides) != 1:
+            raise ValueError("검산에는 등식 하나(==)를 입력하세요.")
+        expanded = normalize_expression(self._expand(expression, scope))
+        return self._evaluate_scalar(expanded, Operation.EXPAND), None
+
+    def _interchange(self, source: str) -> tuple[Output, Value | None] | None:
+        source = source.strip()
+        if len(source) > _MAX_EXPRESSION:
+            raise ValueError("수식 또는 함수 호출이 너무 복잡합니다.")
+        name = command_name(source)
+        if "/." in source:
+            fields = split_top_level(source, "/.")
+            if len(fields) > 1:
+                if len(fields) != 2 or not all(fields):
+                    raise ValueError("치환은 수식 /. 규칙 형식입니다.")
+                return self._apply_rules(fields[0], self._rules(fields[1]))
+        if name == "ReplaceAll":
+            fields = _arguments(source[source.index("["):])
+            if len(fields) != 2:
+                raise ValueError("ReplaceAll에는 수식과 규칙을 입력하세요.")
+            return self._apply_rules(fields[0], self._rules(fields[1]))
+        if name == "Solve":
+            head, tail = self._call_prefix(source)
+            if not tail:
+                return self._solve(self._command(head, name))
+        elif name == "Part":
+            _, tail = self._call_prefix(source)
+        else:
+            reference = _REFERENCE.match(source)
+            tail = source[reference.end():] if reference else source
+        if (name == "Part" and not tail or source in self._values
+                or (_PART_SUFFIX.match(tail) and not _PART_SUFFIX.sub("", tail).strip())):
+            value = self._selected_value(source)
+            if isinstance(value, str) and value not in ("True", "False"):
+                return self._evaluate_scalar(value, Operation.EXPAND), None
+            return Output("OK", expression=display(value)), value
+        return None
+
+    def _define(self, match: re.Match[str]) -> tuple[Output, str, Value | None]:
         name, parens, brackets, body = match.groups()
         _name(name)
-        if not body.strip() or "=" in body:
+        if not body.strip():
             raise ValueError("정의의 오른쪽에는 하나의 수식을 입력하세요.")
         if parens is None and brackets is None:
             if name in self._functions:
                 raise ValueError("이미 함수로 정의된 이름입니다.")
+            structured = self._interchange(body)
+            if structured is not None:
+                output, value = structured
+                if output.status in ("OK", "NO_REAL_ROOTS", "ALL_REAL_NUMBERS"):
+                    if output.conditions:
+                        raise ValueError("정의역 조건이 있는 치환 결과는 변수에 저장할 수 없습니다.")
+                    if value is not None:
+                        self._values[name] = value
+                        self._variables.pop(name, None)
+                    else:
+                        self._variables[name] = output.expression
+                        self._values.pop(name, None)
+                return output, "math", value
+            if "=" in body:
+                raise ValueError("정의의 오른쪽에는 하나의 수식을 입력하세요.")
             expanded = normalize_expression(self._expand(body))
             if name in _IDENTIFIER.findall(expanded):
                 raise ValueError(f"순환 변수 정의입니다 ({name}).")
             output = self._evaluate_scalar(expanded, Operation.EXPAND)
             if output.status == "OK":
                 self._variables[name] = expanded if output.conditions else output.expression
-            return output, "math"
+                self._values.pop(name, None)
+            return output, "math", None
 
-        if name in self._variables:
+        if "=" in body:
+            raise ValueError("정의의 오른쪽에는 하나의 수식을 입력하세요.")
+        if name in self._variables or name in self._values:
             raise ValueError("이미 변수로 정의된 이름입니다.")
         parameters = []
         for parameter in (parens if parens is not None else brackets).split(","):
@@ -416,11 +618,12 @@ class NotebookSession:
                     self._functions.pop(name, None)
                 else:
                     self._functions[name] = original
-        return output, "function"
+        return output, "function", None
 
     def _has_reference(self, source: str) -> bool:
         names = set(_IDENTIFIER.findall(source))
         return bool(names.intersection(self._variables) or names.intersection(self._functions)
+                    or names.intersection(self._values) or "Part" in names
                     or "%" in source or "Out" in names)
 
     def evaluate(self, cell: Cell) -> Output | PlotData | PlotGroup | None:
@@ -429,6 +632,7 @@ class NotebookSession:
             return None
         kind = "math"
         scalar_allowed = True
+        value = None
         try:
             if cell.direct_mode:
                 from structured_input import DIRECT_INPUTS, direct_fields
@@ -446,10 +650,13 @@ class NotebookSession:
                 if cell.kind == "math" and cell.operation != Operation.SOLVE.name else None
             )
             if definition is not None:
-                output, kind = self._define(definition)
+                output, kind, value = self._define(definition)
             elif cell.kind == "math" and (group := parse_graph_group(cell.text)) is not None:
                 output = self._sample_group(group)
                 kind = "plot"
+            elif (cell.kind == "math" and cell.operation != Operation.SOLVE.name
+                  and (structured := self._interchange(cell.text)) is not None):
+                output, value = structured
             else:
                 request = self._request(cell)
                 if isinstance(request, PlotSpec):
@@ -461,7 +668,9 @@ class NotebookSession:
                 else:
                     scalar_allowed = request.operation != Operation.SOLVE.name
                     operation = Operation[request.operation]
-                    if operation in (Operation.EXPAND_STEPS, Operation.NORMALIZE_CALCULUS):
+                    if operation == Operation.SOLVE:
+                        output, value = self._solve(request)
+                    elif operation in (Operation.EXPAND_STEPS, Operation.NORMALIZE_CALCULUS):
                         output = self._evaluate_scalar(request.text, operation,
                                                        referenced=self._has_reference(cell.text))
                     else:
@@ -477,7 +686,7 @@ class NotebookSession:
                 kind = "error"
             elif (kind == "math" and output.status == "OK" and output.expression
                   and not output.conditions and not output.roots
-                  and scalar_allowed):
+                  and scalar_allowed and value is None):
                 scalar = output.expression
-        self._history.append(HistoryEntry(kind, scalar))
+        self._history.append(HistoryEntry(kind, scalar, value))
         return output

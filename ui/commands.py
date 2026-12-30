@@ -24,6 +24,7 @@ COMMAND_ARITIES = {
     "Expand": (1,), "Factor": (1, 2), "Solve": (2, 3), "D": (2,),
     "Integrate": (2,), "Plot": (2,), "Plot3D": (3,),
 }
+MAX_DERIVATIVE_ORDER = 12
 
 
 def _arguments(group: str) -> list[str]:
@@ -65,6 +66,16 @@ def _range(value: str) -> tuple[str, str, str]:
         raise ValueError("범위는 {변수, 시작값, 끝값} 형식으로 입력하세요.")
     variable, lower, upper = fields
     return _variable(variable), lower, upper
+
+
+def derivative_spec(value: str) -> tuple[str, int]:
+    if not value.startswith("{"):
+        return _variable(value), 1
+    fields = _arguments(value)
+    if (len(fields) != 2 or not re.fullmatch(r"[0-9]{1,2}", fields[1])
+            or int(fields[1]) > MAX_DERIVATIVE_ORDER):
+        raise ValueError(f"미분 차수는 0~{MAX_DERIVATIVE_ORDER} 사이의 정수여야 합니다.")
+    return _variable(fields[0]), int(fields[1])
 
 
 def _expression(source: str, axes: dict[str, str] | None = None) -> str:
@@ -224,7 +235,9 @@ def parse_command(source: str) -> Cell | None:
         variable = _variable(fields[1]) if len(fields) == 2 else "x"
         return Cell(text=text, operation=Operation.FACTOR.name, variable=variable)
     if command == "D":
-        return Cell(text=text, operation=Operation.DIFFERENTIATE.name, variable=_variable(fields[1]))
+        variable, order = derivative_spec(fields[1])
+        return Cell(text=text, operation=Operation.DIFFERENTIATE.name, variable=variable,
+                    derivative_order=order)
     if fields[1].startswith("{"):
         variable, lower, upper = _range(fields[1])
         return Cell(text=text, operation=Operation.DEFINITE_INTEGRAL.name, variable=variable,

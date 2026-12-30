@@ -161,12 +161,12 @@
   },
   "D": {
     "version": "current",
-    "reviewed": "2026-12-26",
+    "reviewed": "2026-12-30",
     "section": "Usage / Details",
-    "summary": "수식과 변수에서 1차 도함수 식을 돌려준다. 고계 인수는 지원 범위 밖이다. 스칼라 이력에서 Plot으로 전달한다.",
+    "summary": "지정한 변수의 도함수와 정수 차수의 고계 도함수를 반환한다. WU는 기존 실수 단변수 연산과 리터럴 차수 0~12를 지원한다. 도함수의 정의역 조건을 보존한다.",
     "scope": {
       "D": [
-        "D[expr,x]",
+        "D[expr,x] / D[expr,{x,n}]",
         "D[Sin[x],x]"
       ]
     }
@@ -375,6 +375,18 @@
       ]
     }
   },
+  "Part": {
+    "version": "current",
+    "reviewed": "2026-12-30",
+    "section": "Usage / Details",
+    "summary": "표현식의 지정 위치를 가져오며 음수 인덱스는 끝에서 센다. WU는 Solve 해집합과 치환 규칙에 대한 0 이외의 정수 위치를 지원한다.",
+    "scope": {
+      "Part": [
+        "Part[expr,i,…] / expr[[i,…]]",
+        "Part[Solve[x^2==1,x,Reals],1,1,2]"
+      ]
+    }
+  },
   "Pattern": {
     "version": "current",
     "reviewed": "2026-12-26",
@@ -505,6 +517,18 @@
       "LINE_COLORS": "#d34f55"
     }
   },
+  "ReplaceAll": {
+    "version": "current",
+    "reviewed": "2026-12-30",
+    "section": "Usage / Details / Basic Examples / Properties & Relations",
+    "summary": "규칙을 부분식에 적용하며 규칙 목록들의 목록에서는 결과 목록을 만든다. WU는 Solve 결과 또는 변수에서 값으로 향하는 규칙의 스칼라 식 치환과 정확한 실수 상수식 등식 검산을 지원한다.",
+    "scope": {
+      "ReplaceAll": [
+        "ReplaceAll[expr,rules] / expr /. rules",
+        "ReplaceAll[x^2==1,{x->-1}]"
+      ]
+    }
+  },
   "Set": {
     "version": "current",
     "reviewed": "2026-12-26",
@@ -543,9 +567,9 @@
   },
   "Solve": {
     "version": "current",
-    "reviewed": "2026-12-26",
+    "reviewed": "2026-12-30",
     "section": "Usage / Details",
-    "summary": "일변수 2차 이하 실근 목록. 공식 등식 기본 범위는 복소수까지이고 결과는 치환 규칙 목록이다. WU 해 목록은 스칼라 이력에 대입할 수 없다.",
+    "summary": "해를 치환 규칙 목록으로 반환한다. WU는 단변수 2차 이하의 실근과 중근의 중복 규칙, 해 없음 및 모든 실수인 해집합을 지원한다. 이름에 저장하거나 Out 이력의 Part와 ReplaceAll로 재사용한다. 두 인수의 공식 기본 범위는 복소수까지다.",
     "scope": {
       "Solve": [
         "Solve[lhs==rhs,x] / Solve[lhs==rhs,x,Reals]",

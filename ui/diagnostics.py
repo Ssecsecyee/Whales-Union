@@ -8,10 +8,10 @@ def cell_diagnostic(status: str, source: str) -> tuple[str, str]:
     if status == "INTERNAL_ERROR":
         return "WU-E300", tr("내부 오류가 발생했습니다. 진단을 복사하고 셀을 다시 실행하세요.")
     if status == "INVALID_REQUEST":
-        if (source.startswith(("Out[", "이전 결과 참조", "해당 실행 번호", "실패한 실행의 결과"))
+        if (source.startswith(("Out[", "Part 위치", "이전 결과 참조", "해당 실행 번호", "실패한 실행의 결과"))
                 or "스칼라 수식으로 참조" in source or "이전 수식 결과" in source):
             return "WU-E102", diagnostic(source, "이전 출력을 수식으로 참조할 수 없습니다. 실행 번호와 결과 종류를 확인하세요.")
-        if source.startswith(("PlotStyle에는", "선 두께는", "Solve는 실수 범위")):
+        if source.startswith(("PlotStyle에는", "선 두께는", "Solve는 실수 범위", "미분 차수는")):
             return "WU-E103", diagnostic(source, "입력을 확인하세요.")
         if source == "PlotLegends 옵션의 값 형식을 확인하세요.":
             return "WU-E103", tr("PlotLegends에는 None 또는 Automatic을 사용하세요.")

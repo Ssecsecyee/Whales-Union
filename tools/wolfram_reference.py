@@ -23,7 +23,7 @@ import sys
 
 GRAPHS = {"Plot", "Plot3D", "ParametricPlot", "ParametricPlot3D", "DensityPlot", "ContourPlot"}
 MATH = {
-    "Expand", "Factor", "Solve", "D", "Integrate", "Abs", "ArcCos", "ArcSin",
+    "Expand", "Factor", "Solve", "Part", "ReplaceAll", "D", "Integrate", "Abs", "ArcCos", "ArcSin",
     "ArcTan", "Cos", "Exp", "Log", "Sin", "Sqrt", "Tan",
 }
 # WU help labels and search keywords are distinct from Wolfram symbol names.
