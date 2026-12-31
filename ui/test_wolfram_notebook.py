@@ -113,6 +113,32 @@ Notebook[{
         self.assertEqual(spatial.lines, (((0, 0, 0), (1, 2, 3)),))
         self.assertFalse(cell.has_saved_result)
 
+    def test_saved_multilines_keep_disconnected_paths_and_reject_invalid_geometry(self):
+        data = b'''Notebook[{
+          Cell["unknown[x]","Input"],
+          Cell[BoxData[GraphicsBox[LineBox[{{{0,0},{1,1}},{{2,0},{3,1}}}]]],"Output"],
+          Cell[BoxData[Graphics3DBox[Line3DBox[{{{0,0,0},{0,1,2}},{{3,0,1},{3,1,2}}}]]],"Output"],
+          Cell[BoxData[GraphicsBox[LineBox[{{{0,1},{1,1}},{{2,3}}}]]],"Output"],
+          Cell[BoxData[Graphics3DBox[Line3DBox[{{0,0,0},{1,2,DynamicBox[x]}}]]],"Output"],
+          Cell[BoxData[GraphicsBox[Line3DBox[{{0,0},{1,1}}]]],"Output"]
+        }]'''
+        (cell,), report = self.read(data)
+        self.assertEqual(report, ImportReport(3, 5, 3))
+        planar, spatial = cell.mathematica_graphics
+        self.assertEqual(planar.lines, (((0, 0), (1, 1)), ((2, 0), (3, 1))))
+        self.assertEqual(spatial.lines, (((0, 0, 0), (0, 1, 2)), ((3, 0, 1), (3, 1, 2))))
+        self.assertFalse(cell.has_saved_result)
+
+    def test_static_multiline_respects_combined_point_and_line_budgets(self):
+        from saved_graphic import MAX_SAVED_LINES, MAX_SAVED_POINTS
+
+        for geometry in (",".join(["{{0,0},{1,1}}"] * (MAX_SAVED_LINES + 1)),
+                         ",".join(["{" + ",".join(["{0,0}"] * (MAX_SAVED_POINTS // 2 + 1)) + "}"] * 2)):
+            data = 'Notebook[{Cell["x","Input"],Cell[BoxData[GraphicsBox[LineBox[{' + geometry + '}]]],"Output"]}]'
+            (cell,), report = self.read(data.encode())
+            self.assertEqual(report.skipped_outputs, 1)
+            self.assertFalse(cell.mathematica_graphics)
+
     def test_utf16_and_malformed_documents(self):
         data = 'Notebook[{Cell["한글", "Text"]}]'.encode("utf-16")
         self.assertEqual(self.read(data)[0][0].text, "한글")

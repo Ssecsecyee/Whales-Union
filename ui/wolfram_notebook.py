@@ -140,18 +140,10 @@ class _Syntax:
         lines = []
         point_count = 0
 
-        def visit(part):
+        def add_line(points):
             nonlocal point_count
-            pieces = self.items(part)
-            if pieces is not None:
-                for piece in pieces:
-                    visit(piece)
-                return
-            if any(self.call(part, name) is not None for name in _STATIC_STYLES):
-                return
-            line_args = self.call(part, "LineBox")
-            points = self.items(line_args[0]) if line_args and len(line_args) == 1 else None
-            if points is None or len(lines) >= MAX_SAVED_LINES or point_count + len(points) > MAX_SAVED_POINTS:
+            if (not points or len(points) < 2 or len(lines) >= MAX_SAVED_LINES
+                    or point_count + len(points) > MAX_SAVED_POINTS):
                 raise ValueError("Unsupported saved graph geometry")
             coordinates = []
             for point in points:
@@ -167,6 +159,28 @@ class _Syntax:
                 coordinates.append(tuple(point_values))
             lines.append(tuple(coordinates))
             point_count += len(points)
+
+        def visit(part):
+            pieces = self.items(part)
+            if pieces is not None:
+                for piece in pieces:
+                    visit(piece)
+                return
+            if any(self.call(part, name) is not None for name in _STATIC_STYLES):
+                return
+            line_args = self.call(part, "LineBox")
+            if dimension == 3 and line_args is None:
+                line_args = self.call(part, "Line3DBox")
+            geometry = self.items(line_args[0]) if line_args and len(line_args) == 1 else None
+            if not geometry:
+                raise ValueError("Missing saved graph geometry")
+            # One line is a list of points. A multiline adds one list level.
+            first = self.items(geometry[0])
+            if first and self.items(first[0]) is not None:
+                for line in geometry:
+                    add_line(self.items(line))
+            else:
+                add_line(geometry)
 
         try:
             visit(args[0])
