@@ -237,6 +237,15 @@
       ]
     }
   },
+  "Graphics3D": {
+    "version": "current",
+    "reviewed": "2027-01-01",
+    "section": "Usage / Basic Examples",
+    "summary": "3차원 그래픽은 공간 좌표를 가진 도형을 표시한다. WU는 저장된 명시적 좌표의 정적 선만 미리 보며 축 옵션과 원래 스타일을 복원하지 않는다.",
+    "extra_forms": [
+      "Graphics3D[Line[{{x1,y1,z1},{x2,y2,z2}}]]"
+    ]
+  },
   "GraphicsRow": {
     "version": "current",
     "reviewed": "2026-12-26",
@@ -298,6 +307,15 @@
         "Integrate[Sin[x],{x,0,Pi}]"
       ]
     }
+  },
+  "Line": {
+    "version": "current",
+    "reviewed": "2027-01-01",
+    "section": "Usage / Details",
+    "summary": "여러 선을 좌표 목록의 목록으로 표현한다. WU는 저장 출력의 유한 숫자 좌표만 정적 선으로 읽고 경로를 따로 보존한다. 독립 명령으로 평가하지 않는다.",
+    "extra_forms": [
+      "Line[{{p1,p2},{p3,p4}}]"
+    ]
   },
   "Log": {
     "version": "current",
@@ -365,15 +383,18 @@
   },
   "ParametricPlot3D": {
     "version": "current",
-    "reviewed": "2026-12-26",
+    "reviewed": "2027-01-01",
     "section": "Usage / Details",
-    "summary": "한 매개변수에서 좌표 세 개를 계산해 한 공간 곡선을 그린다. 여러 곡선과 두 매개변수 곡면은 별도 범위다.",
+    "summary": "좌표 세 개의 목록을 한 매개변수에서 표본화하여 여러 공간 곡선을 한 축에 그린다. 두 매개변수 곡면은 별도 범위다.",
     "scope": {
       "ParametricPlot3D": [
         "ParametricPlot3D[{fx,fy,fz},{t,a,b},…]",
         "ParametricPlot3D[{Cos[t],Sin[t],t/(2*Pi)},{t,0,10*Pi},PlotStyle->Directive[Blue,AbsoluteThickness[3]]]"
       ]
-    }
+    },
+    "extra_forms": [
+      "ParametricPlot3D[{{x1,y1,z1},{x2,y2,z2}},{t,tmin,tmax}]"
+    ]
   },
   "Part": {
     "version": "current",
@@ -413,15 +434,18 @@
   },
   "Plot3D": {
     "version": "current",
-    "reviewed": "2026-12-26",
-    "section": "Usage / Details",
-    "summary": "두 변수와 두 구간에서 단일 실수 높이장을 표본화한다. 출력은 회전 가능한 곡면이다.",
+    "reviewed": "2027-01-01",
+    "section": "Usage / Scope",
+    "summary": "두 변수의 함수 목록을 같은 구간에서 표본화하여 여러 실수 높이장을 하나의 회전 가능한 3D 축에 표시한다.",
     "scope": {
       "Plot3D": [
         "Plot3D[expr,{x,a,b},{y,c,d},…]",
         "Plot3D[Sin[x]*Cos[y],{x,-3,3},{y,-3,3}]"
       ]
-    }
+    },
+    "extra_forms": [
+      "Plot3D[{f1,f2},{x,xmin,xmax},{y,ymin,ymax}]"
+    ]
   },
   "PlotLegends": {
     "version": "current",

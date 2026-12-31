@@ -25,7 +25,7 @@ python ui/main.py 'C:\path\to\notebook.wun'
 
 입력에 이어 저장된 숫자·수식·텍스트 `Output` 셀은 **Mathematica에서 저장된 결과**로 표시한다. 지원하지 않는 입력도 이해 가능한 저장 출력이 있으면 그대로 볼 수 있다. 예를 들어 같은 셀 묶음에서 `Cell[BoxData["UnavailableMethod[x]"], "Input"]` 뒤에 `Cell[BoxData["42"], "Output"]`이 오면 계산 없이 42가 표시된다. `.wun` 사본에는 출처와 결과가 남는다. 새로 실행하면 Whales Union 결과가 별도로 표시되며, `Out[n]`은 실제 실행 이력만 참조한다. 연결할 입력이 없는 출력은 건너뛴다. `.nb`로 내보낼 때는 수식 입력과 텍스트를 저장한다. [Wolfram CellGroupData](https://reference.wolfram.com/language/ref/CellGroupData.html)
 
-저장된 `GraphicsBox`와 `Graphics3DBox`에 명시적 숫자 좌표의 `LineBox`가 들어 있으면 입력 아래에 선 그래프를 미리 보여 준다. 이 미리보기는 `.wun`에 남고 세션 실행 이력을 만들지 않는다. 선의 좌표를 복원하며 원본 스타일·축 옵션은 적용하지 않는다. 압축 좌표, 동적 그래프, 곡면 메시와 기타 도형은 미지원 출력으로 표시한다. [Wolfram Notebook](https://reference.wolfram.com/language/ref/Notebook) · [ToBoxes](https://reference.wolfram.com/language/ref/ToBoxes.html) · [Line](https://reference.wolfram.com/language/ref/Line.html)
+저장된 `GraphicsBox`와 `Graphics3DBox`에서 숫자 좌표가 명시된 `LineBox`를 읽는다. 3D에서는 `Line3DBox`도 읽는다. 선 하나에 좌표 목록이 여러 개 있으면 각 경로를 분리해 표시한다. 그래프 하나에 최대 100개 경로와 총 4,000점, 문서 하나에 최대 12개 그래프를 가져온다. 미리보기는 입력 아래와 `.wun` 사본에 남고 실행 이력을 만들지 않는다. 원본 스타일과 축 옵션은 복원하지 않는다. 압축 좌표, 동적 요소, 곡면 메시 등은 미지원 출력으로 안내한다. [Wolfram Notebook](https://reference.wolfram.com/language/ref/Notebook) · [ToBoxes](https://reference.wolfram.com/language/ref/ToBoxes.html) · [Line](https://reference.wolfram.com/language/ref/Line.html)
 
 설명 셀은 서식이 적용된 텍스트, 버튼의 표시 문구, 읽을 수 있는 인라인 수식을 일반 텍스트로 가져온다. 표현할 수 없는 조각은 `[…]`로 표시한다. 상태 표시줄에서 출력이 저장되지 않은 문서와 표시할 수 없는 저장 출력이 있는 문서를 구분한다. 입력에 연결된 미지원 출력은 해당 셀과 `.wun` 사본에 개수 안내가 남는다. 4 MiB를 초과하면 파일 크기와 한도를 함께 표시한다. [Wolfram TextData](https://reference.wolfram.com/language/ref/TextData.html) · [Wolfram TagBox](https://reference.wolfram.com/language/ref/TagBox.html)
 
@@ -161,6 +161,10 @@ D8 배포 시 Matplotlib 바이너리와 종속 패키지, `mpl-data`의 STIX·�
 묶음이 있는 문서는 버전 2의 선택적 `groups` 배열에 처음·마지막 셀의 0 기반 위치와 접힘 상태를 기록한다. 각 셀은 기존 `cells` 배열의 순서·구조를 유지한다. 묶음을 지원하기 전 버전의 앱에서도 셀을 열 수 있으며 그 앱으로 다시 저장하면 묶음 정보가 사라진다.
 
 ## 2D·3D 그래프 (D7)
+
+[파동과 나선 예제](../ui/examples/inline-graphs.wun)를 열면 2D 파동과 3D 이중 나선이 한 셀에 나란히 나타난다. 그 아래에는 두 곡면을 겹친 결과와 곡면 위에 나선을 그린 결과가 이어진다. 창 너비를 줄였다가 넓히거나 곡선을 회전해 배치와 시점을 확인할 수 있다.
+
+`ParametricPlot3D[{{Cos[t],Sin[t],t},{-Cos[t],-Sin[t],t}},{t,0,12}]`는 하나의 3D 축에 두 곡선을 그린다. `Plot3D[{x+y,x-y},{x,-2,2},{y,-2,2}]`는 두 곡면을 함께 그린다. 이 형식은 최대 여섯 개의 공간 곡선 또는 곡면을 지원하며, `Show`와 `GraphicsRow` 안에서도 각 곡선과 곡면을 합산해 한도를 적용한다.
 
 삽입 메뉴, 그래프 메뉴 또는 상단 명령줄의 **그래프**에서 빈 2D·3D 그래프 셀을 삽입한다. 수식과 범위를 입력하고 `Shift+Enter`를 누른다. 일반 수식 셀에 `Plot`이나 `Plot3D` 명령을 직접 작성하는 방법도 지원한다.
 

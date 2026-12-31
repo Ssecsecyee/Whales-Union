@@ -1,0 +1,78 @@
+{
+  "format": "whales-union-notebook",
+  "version": 2,
+  "cells": [
+    {
+      "kind": "text",
+      "text": "파동과 나선  /  Waves and helices",
+      "operation": "EXPAND_STEPS",
+      "variable": "x",
+      "lower": "0",
+      "upper": "1",
+      "output": null,
+      "y_lower": "-5",
+      "y_upper": "5",
+      "plot_ready": false
+    },
+    {
+      "kind": "math",
+      "text": "GraphicsRow[{Plot[{Sin[x],Cos[x]},{x,0,6.283185},PlotLegends->Automatic],ParametricPlot3D[{{Cos[t],Sin[t],t/(2*Pi)},{-Cos[t],-Sin[t],t/(2*Pi)}},{t,0,18.849556}]}]",
+      "operation": "EXPAND_STEPS",
+      "variable": "x",
+      "lower": "0",
+      "upper": "1",
+      "output": null,
+      "y_lower": "-5",
+      "y_upper": "5",
+      "plot_ready": true
+    },
+    {
+      "kind": "text",
+      "text": "두 곡면  /  Two surfaces",
+      "operation": "EXPAND_STEPS",
+      "variable": "x",
+      "lower": "0",
+      "upper": "1",
+      "output": null,
+      "y_lower": "-5",
+      "y_upper": "5",
+      "plot_ready": false
+    },
+    {
+      "kind": "math",
+      "text": "Plot3D[{Sin[x]*Cos[y],Cos[x]*Sin[y]},{x,-3,3},{y,-3,3}]",
+      "operation": "EXPAND_STEPS",
+      "variable": "x",
+      "lower": "0",
+      "upper": "1",
+      "output": null,
+      "y_lower": "-5",
+      "y_upper": "5",
+      "plot_ready": true
+    },
+    {
+      "kind": "text",
+      "text": "곡면 위의 두 나선  /  Twin spirals on a surface",
+      "operation": "EXPAND_STEPS",
+      "variable": "x",
+      "lower": "0",
+      "upper": "1",
+      "output": null,
+      "y_lower": "-5",
+      "y_upper": "5",
+      "plot_ready": false
+    },
+    {
+      "kind": "math",
+      "text": "Show[Plot3D[(x^2+y^2)/4,{x,-2,2},{y,-2,2}],ParametricPlot3D[{{t*Cos[8*t],t*Sin[8*t],t^2/4},{-t*Cos[8*t],-t*Sin[8*t],t^2/4}},{t,0,2},PlotStyle->Directive[Red,AbsoluteThickness[3]]],PlotRange->All]",
+      "operation": "EXPAND_STEPS",
+      "variable": "x",
+      "lower": "0",
+      "upper": "1",
+      "output": null,
+      "y_lower": "-5",
+      "y_upper": "5",
+      "plot_ready": true
+    }
+  ]
+}

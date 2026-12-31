@@ -233,6 +233,8 @@ v0.6.0에서 `Show[Plot3D[x+y,{x,0,1},{y,0,1}],ParametricPlot3D[{t,t,2t},{t,0,1}
 
 저장 그래프 회귀 테스트는 `Notebook`의 `BoxData`에서 두 점 이상으로 이뤄진 `LineBox`의 2D·3D 정적 위치를 읽고 `.wun`을 다시 열어 확인한다. 정적 좌표만 읽으며 압축·동적 자료는 미지원 출력 개수에 포함한다. Wolfram 문서는 그래프의 상자 표현과 2D·3D 좌표 개념을 확인하는 근거다. 상자 심볼별 전용 페이지와 Mathematica 실앱에서 저장한 파일 대조는 미확인이다. [Notebook](https://reference.wolfram.com/language/ref/Notebook) · [ToBoxes](https://reference.wolfram.com/language/ref/ToBoxes.html) · [Line](https://reference.wolfram.com/language/ref/Line.html)
 
+v0.6.1에서는 [Plot3D](https://reference.wolfram.com/language/ref/Plot3D.html)의 여러 높이 함수와 [ParametricPlot3D](https://reference.wolfram.com/language/ref/ParametricPlot3D.html)의 좌표 목록을 같은 축에 그린다. 재현은 [인라인 예제](../ui/examples/inline-graphs.wun)를 사용한다. 빈 목록·잘못된 좌표 차원·합계 6개 초과는 WU 범위 밖이다. [GraphicsRow](https://reference.wolfram.com/language/ref/GraphicsRow.html)의 나란히 배치에서 좁은 창 줄바꿈은 WU의 화면 처리다. [Line](https://reference.wolfram.com/language/ref/Line.html)과 [Graphics3D](https://reference.wolfram.com/language/ref/Graphics3D.html)는 분리된 선과 공간 좌표 해석의 근거다. 정적 출력에 한해 여러 선의 좌표 목록을 분리하며 잘못된 경로나 초과 자료는 출력 전체를 생략한다. [정적 그래프 회귀](../ui/test_wolfram_notebook.py). 상자 이름별 실앱 일치와 Mathematica 메시지 이름은 미확인이다.
+
 Whales Union `80818f1`에서 `f[x_]:=x^3` → `D[f[x],x]` → `Plot[Out[2],{x,-2,2}]`를 실행했다. 그래프 표본이 (3x^2)와 일치했고 저장·재열기 뒤에도 복원됐다. 탄젠트 특이점은 간격으로 나타났고 `Show` 입력은 미지원으로 반환됐다. Mathematica 실앱 대조 결과는 별도 실행 후 기록한다.
 
 ## 10. 첫 공개판 문법 호환 조사와 후속 업데이트 분류
