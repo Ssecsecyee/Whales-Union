@@ -9,7 +9,7 @@ from locale_ui import tr
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction, QPalette
-from PySide6.QtWidgets import QFrame, QGridLayout, QMenu, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QGridLayout, QLayout, QMenu, QSizePolicy, QVBoxLayout, QWidget
 
 from plot import LINE_COLORS, PlotData, PlotGroup
 
@@ -229,11 +229,13 @@ class PlotWidget(QWidget):
 class PlotGroupWidget(QWidget):
     def __init__(self, data: PlotGroup):
         super().__init__()
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
         self.plots = tuple(PlotWidget(plot) for plot in data.plots)
         self.active_plot = self.plots[0]
         for widget in self.plots:
             widget.canvas.focused.connect(lambda plot=widget: self.select_plot(plot))
         self.grid = QGridLayout(self)
+        self.grid.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setSpacing(6)
         self.columns = 0
@@ -247,7 +249,8 @@ class PlotGroupWidget(QWidget):
         return self.active_plot.toolbar
 
     def arrange(self):
-        columns = min(len(self.plots), max(1, self.width() // 300))
+        spacing = self.grid.horizontalSpacing()
+        columns = min(len(self.plots), max(1, (self.width() + spacing) // (300 + spacing)))
         if self.columns == columns:
             return
         for plot in self.plots:
@@ -257,6 +260,8 @@ class PlotGroupWidget(QWidget):
         for index, plot in enumerate(self.plots):
             self.grid.addWidget(plot, index // columns, index % columns)
         self.columns = columns
+        # Propagate the new row height to the notebook's scroll area on this resize.
+        self.grid.activate()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

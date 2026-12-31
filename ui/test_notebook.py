@@ -1210,6 +1210,56 @@ window.close()
             self.assertEqual(window.session.history, ())
             self.assertIsNone(window.worker)
 
+    def test_graphics_row_reflows_mixed_plots_between_notes_and_reopens(self):
+        window = self.window
+        source = ("GraphicsRow[{Plot[x,{x,-1,1}],Plot3D[x*y,{x,-1,1},{y,-1,1}],"
+                  "Plot[Sin[x],{x,-1,1}],Plot[Cos[x],{x,-1,1}],"
+                  "Plot[x^2,{x,-1,1}],Plot[x^3,{x,-1,1}]}]")
+        window.resize(1440, 720)
+        window.reset_document([Cell(kind="text", text="Heading"), Cell(text=source),
+                               Cell(kind="text", text="Next note")])
+        window.run_all()
+        self.wait_for_engine()
+
+        def check_layout(columns):
+            before, cell, after = window.cells
+            row = cell.plot_widget
+            self.assertEqual(row.columns, columns)
+            self.assertGreaterEqual(row.height(), row.minimumSizeHint().height())
+            self.assertLessEqual(row.height(), row.sizeHint().height())
+            self.assertEqual(window.scroll.horizontalScrollBar().maximum(), 0)
+            self.assertLess(before.geometry().bottom(), cell.y())
+            self.assertLess(cell.geometry().bottom(), after.y())
+            for index, plot in enumerate(row.plots):
+                self.assertTrue(row.rect().contains(plot.geometry()))
+                self.assertGreaterEqual(plot.canvas.height(), plot.canvas.minimumHeight())
+                for earlier in row.plots[:index]:
+                    self.assertFalse(plot.geometry().intersects(earlier.geometry()))
+            self.assertEqual(row.plots[2].y() > row.plots[0].y(), columns == 2)
+            return row
+
+        QTest.qWait(100)
+        row = check_layout(3)
+        active = row.plots[1]
+        active.canvas.setFocus()
+        window.resize(860, 720)
+        QTest.qWait(40)
+        check_layout(2)
+        self.assertIs(row.active_plot, active)
+        self.assertTrue(active.canvas.hasFocus())
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "mixed.wun"
+            self.assertTrue(window.write_path(path))
+            self.assertTrue(window.open_path(path))
+            self.wait_for_engine()
+            QTest.qWait(100)
+            row = check_layout(2)
+            stacked_height = row.height()
+            window.resize(1440, 720)
+            QTest.qWait(40)
+            self.assertLess(check_layout(3).height(), stacked_height)
+            self.assertEqual([widget.cell.text for widget in window.cells], ["Heading", source, "Next note"])
+
     def test_show_uses_one_canvas_and_can_expand_view_to_all_layers(self):
         window = self.window
         graphs = "Plot[x,{x,0,1}],Plot[2*x,{x,2,3},PlotStyle->Red]"
