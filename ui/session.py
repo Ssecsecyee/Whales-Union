@@ -36,7 +36,7 @@ from commands import (
     normalize_expression, parse_command, plot_axis_names,
 )
 from notebook import Cell, Output, PLOT_KINDS, VARIABLE_OPERATIONS
-from plot import MAX_CURVES, PlotData, PlotGroup, PlotSpec, sample_plot, sample_plot_spec
+from plot import PlotData, PlotGroup, PlotSpec, sample_plot, sample_plot_spec
 from solve_values import Rule, Value, display, part, split_top_level
 
 
@@ -300,33 +300,21 @@ class NotebookSession:
     def _graph_request(self, source: str, name: str) -> Cell | PlotSpec:
         if len(source) > _MAX_EXPRESSION:
             raise ValueError("그래프 명령이 너무 깁니다.")
-        _, expression_count, range_count = GRAPH_COMMANDS[name]
+        _, _, range_count = GRAPH_COMMANDS[name]
         fields = _arguments(source[source.index("["):].rstrip())
         required = 1 + range_count
         if len(fields) < required:
             raise ValueError(f"{name} 명령의 수식과 범위를 확인하세요.")
-        curve_list = name == "Plot" and fields[0].startswith("{")
-        if name not in ADVANCED_GRAPH_COMMANDS and len(fields) == required and not curve_list:
+        if name not in ADVANCED_GRAPH_COMMANDS and len(fields) == required and not fields[0].startswith("{"):
             return self._command(source, name)
 
         ranges = [_range(field) for field in fields[1:required]]
         scope = self._bound_scope([variable for variable, _, _ in ranges])
-        if curve_list or expression_count > 1:
-            if not fields[0].startswith("{"):
-                raise ValueError("매개변수 곡선의 좌표 수식을 중괄호로 묶으세요.")
-            expressions = _arguments(fields[0])
-            if curve_list and len(expressions) > MAX_CURVES:
-                raise ValueError(f"2D 그래프에는 1~{MAX_CURVES}개의 수식을 입력하세요.")
-            if not curve_list and len(expressions) != expression_count:
-                raise ValueError(f"매개변수 곡선에는 좌표 수식 {expression_count}개가 필요합니다.")
-            resolved = [self._expand(expression, scope, numeric=True) for expression in expressions]
-            fields[0] = "{" + ",".join(resolved) + "}"
-        else:
-            fields[0] = self._expand(fields[0], scope, numeric=True)
         fields[1:required] = self._expanded_ranges(ranges, numeric=True)
         # The existing parser owns option syntax and typed style validation.
         # Forward the option fields verbatim without session substitution.
-        return parse_advanced_command(name + "[" + ",".join(fields) + "]")
+        return parse_advanced_command(name + "[" + ",".join(fields) + "]",
+                                      expand=lambda expression: self._expand(expression, scope, numeric=True))
 
     def _sample_group(self, sources: tuple[str, ...]) -> PlotGroup:
         plots = []
@@ -356,7 +344,11 @@ class NotebookSession:
         dimensions = {GRAPH_COMMANDS[command_name(source)][0] in spatial for source in sources}
         if len(dimensions) != 1:
             raise ValueError("Show에서 2D와 3D 그래프를 함께 겹칠 수 없습니다. GraphicsRow를 사용하세요.")
-        first, *layers = (self._sample_graph(source) for source in sources)
+        first, *others = (self._sample_graph(source) for source in sources)
+        layers = list(first.layers)
+        for graph in others:
+            layers.append(replace(graph, layers=()) if graph.layers else graph)
+            layers.extend(graph.layers)
         return replace(first, layers=tuple(layers), show_all=show_all)
 
     def _request(self, cell: Cell) -> Cell | PlotSpec:
