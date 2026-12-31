@@ -111,7 +111,27 @@ def _plot_style(fields: list[str], plot_kind: str, *, multiple_curves: bool) -> 
     return PlotStyle(**options)
 
 
-def parse_advanced_command(source: str) -> PlotSpec | None:
+def _spatial_layers(command: str, argument: str) -> list[list[str]] | None:
+    """Keep each spatial surface or coordinate triple together before expansion."""
+    if command not in ("Plot3D", "ParametricPlot3D") or not argument.startswith("{"):
+        return None
+    parts = _arguments(argument)
+    if command == "Plot3D":
+        layers = [[part] for part in parts]
+    elif any(part.startswith("{") for part in parts):
+        if not all(part.startswith("{") for part in parts):
+            raise ValueError("3D 그래프에는 세 좌표로 구성된 곡선 목록을 입력하세요.")
+        layers = [_arguments(part) for part in parts]
+        if any(len(layer) != 3 for layer in layers):
+            raise ValueError("각 3D 곡선에는 좌표 수식 3개가 필요합니다.")
+    else:
+        return None
+    if len(layers) > MAX_GROUP_PLOTS:
+        raise ValueError(f"3D 그래프에는 1~{MAX_GROUP_PLOTS}개의 곡선 또는 곡면을 입력하세요.")
+    return layers
+
+
+def parse_advanced_command(source: str, *, expand=None) -> PlotSpec | None:
     """Return a graph spec for advanced commands, multi-curve plots or basic options.
 
     ValueError denotes a recognized but invalid command. The notebook may retain
@@ -127,12 +147,15 @@ def parse_advanced_command(source: str) -> PlotSpec | None:
     fields = _arguments(source[source.index("["):].rstrip())
     required = 1 + range_count
     curve_list = command == "Plot" and fields[0].startswith("{")
-    if command in BASIC_GRAPH_COMMANDS and len(fields) <= required and not curve_list:
+    spatial = _spatial_layers(command, fields[0])
+    if command in BASIC_GRAPH_COMMANDS and len(fields) <= required and not curve_list and not spatial:
         return None
     if len(fields) < required:
         raise ValueError(f"{command} 명령의 수식과 범위를 확인하세요.")
 
-    if curve_list:
+    if spatial:
+        expressions = [expression for layer in spatial for expression in layer]
+    elif curve_list:
         expressions = _arguments(fields[0])
         if not 1 <= len(expressions) <= MAX_CURVES:
             raise ValueError(f"2D 그래프에는 1~{MAX_CURVES}개의 수식을 입력하세요.")
@@ -149,8 +172,13 @@ def parse_advanced_command(source: str) -> PlotSpec | None:
     for field in fields[1:required]:
         name, low, high = _range(field)
         ranges.append((name, _plot_bound(low), _plot_bound(high)))
+    if expand is not None:
+        expressions = [expand(expression) for expression in expressions]
+        if sum(map(len, expressions)) + sum(map(len, fields[1:])) > 8192:
+            raise ValueError("그래프 명령이 너무 깁니다.")
     normalized = tuple(" ".join(_expression(expression).split()) for expression in expressions)
-    style = _plot_style(fields[required:], kind, multiple_curves=len(expressions) > 1 and curve_list)
+    multi = (curve_list or spatial is not None) and len(expressions) > expression_count
+    style = _plot_style(fields[required:], kind, multiple_curves=multi)
     spec = PlotSpec(kind, normalized, tuple(ranges), style)
 
     # Use the sampler's own allowlist to validate syntax, calls and declared axes.
@@ -161,6 +189,13 @@ def parse_advanced_command(source: str) -> PlotSpec | None:
         for expression in spec.expressions:
             _value(_expression_tree(expression), variables, [])
     return spec
+
+
+def _layer_count(source: str) -> int:
+    command = command_name(source)
+    argument = _arguments(source[source.index("["):])[0]
+    layers = _spatial_layers(command, argument)
+    return len(layers) if layers else 1
 
 
 def parse_graph_group(source: str) -> tuple[str, ...] | None:
@@ -188,8 +223,8 @@ def parse_graph_group(source: str) -> tuple[str, ...] | None:
         name = command_name(plot)
         if name not in GRAPH_COMMANDS and name != "Show":
             raise ValueError("그래프 묶음에는 지원하는 그래프 명령만 입력하세요.")
-        _arguments(plot[plot.index("["):])
-        layers += len(parse_graph_overlay(plot)[0]) if name == "Show" else 1
+        sources = parse_graph_overlay(plot)[0] if name == "Show" else (plot,)
+        layers += sum(_layer_count(item) for item in sources)
     if layers > MAX_GROUP_PLOTS:
         raise ValueError(f"그래프 묶음에는 2~{MAX_GROUP_PLOTS}개의 그래프가 필요합니다.")
     return tuple(plots)
@@ -209,4 +244,6 @@ def parse_graph_overlay(source: str) -> tuple[tuple[str, ...], bool] | None:
         fields = _arguments(fields[0])
     if not 1 <= len(fields) <= MAX_GROUP_PLOTS or any(command_name(graph) not in GRAPH_COMMANDS for graph in fields):
         raise ValueError("Show에는 그래프 명령 1~6개와 선택 옵션 PlotRange->All을 입력하세요.")
+    if sum(_layer_count(item) for item in fields) > MAX_GROUP_PLOTS:
+        raise ValueError(f"Show에는 최대 {MAX_GROUP_PLOTS}개 그래프를 합성할 수 있습니다.")
     return tuple(fields), show_all

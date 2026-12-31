@@ -77,6 +77,48 @@ class AdvancedCanvasTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_multiple_spatial_coordinates_render_on_one_axis(self):
+        from advanced_commands import parse_advanced_command
+        from plot_widget import PlotWidget
+
+        for source, counts in (
+            ("ParametricPlot3D[{{t,t,t},{t,-t,10*t}},{t,0,1},PlotStyle->Red]", (2, 0)),
+            ("Plot3D[{x+y,x-y+10},{x,-1,1},{y,-1,1}]", (0, 2)),
+        ):
+            with self.subTest(source=source):
+                spec = parse_advanced_command(source)
+                self.assertEqual(PlotSpec.from_dict(spec.to_dict()), spec)
+                widget = PlotWidget(sample_plot_spec(spec))
+                try:
+                    widget.canvas.draw()
+                    self.assertEqual((len(widget.axes.lines), len(widget.axes.collections)), counts)
+                    self.assertGreaterEqual(widget.axes.get_zlim()[1], 10)
+                    if widget.axes.lines:
+                        self.assertEqual(len({line.get_color() for line in widget.axes.lines}), 1)
+                finally:
+                    widget.close()
+                    widget.deleteLater()
+        self.app.processEvents()
+
+    def test_show_applies_default_limits_to_all_first_graph_layers(self):
+        from advanced_commands import parse_advanced_command
+        from dataclasses import replace
+        from plot_widget import PlotWidget
+
+        first = sample_plot_spec(parse_advanced_command("Plot3D[{x,10+x},{x,0,1},{y,0,1}]"))
+        last = sample_plot_spec(PlotSpec("plot3d", ("100",), PLANE))
+        combined = replace(first, layers=(*first.layers, last))
+        for all_layers in (False, True):
+            widget = PlotWidget(replace(combined, show_all=all_layers))
+            try:
+                upper = widget.axes.get_zlim()[1]
+                self.assertGreaterEqual(upper, 11)
+                self.assertEqual(upper >= 100, all_layers)
+            finally:
+                widget.close()
+                widget.deleteLater()
+        self.app.processEvents()
+
     def test_explicit_plot_style_colors_all_curves(self):
         from advanced_commands import parse_advanced_command
         from plot import LINE_COLORS

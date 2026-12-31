@@ -88,20 +88,25 @@ class PlotWidget(QWidget):
         mappable = self._draw_layer(data)
         if kind == "parametric2d":
             self.axes.set_aspect("equal", adjustable="box")
+        # A list of curves or surfaces is one graph. Include its entire extent
+        # before freezing the first graph's view for a Show overlay.
+        split = data.primary_layer_count - 1
+        for layer in data.layers[:split]:
+            self._draw_layer(layer)
         if not data.show_all or not data.layers:
             if kind == "plot2d":
                 self.axes.set_xlim(data.x[0], data.x[-1])
             if kind in ("plot3d", "density", "contour"):
                 self.axes.set_xlim(data.x[0, 0], data.x[0, -1])
                 self.axes.set_ylim(data.y[0, 0], data.y[-1, 0])
-            if data.layers:
+            if len(data.layers) > split:
                 # Preserve the first graph's view when adding subsequent artists.
                 self.axes.get_xlim()
                 self.axes.set_autoscale_on(False)
                 if spatial:
                     self.axes.get_zlim()
                     self.axes.set_autoscalez_on(False)
-        for layer in data.layers:
+        for layer in data.layers[split:]:
             self._draw_layer(layer)
         if self.axes.get_legend_handles_labels()[0]:
             self.axes.legend()

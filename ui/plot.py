@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 import math
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 
 import numpy as np
 
@@ -87,7 +87,11 @@ class PlotSpec:
         expression_count, range_count = _SPEC_FIELDS[self.kind]
         if not isinstance(self.expressions, tuple):
             raise ValueError("그래프 수식 개수를 확인하세요.")
-        valid_counts = range(1, MAX_CURVES + 1) if self.kind == "plot2d" else (expression_count,)
+        valid_counts = (expression_count,)
+        if self.kind == "plot2d":
+            valid_counts = range(1, MAX_CURVES + 1)
+        elif self.kind in ("plot3d", "parametric3d"):
+            valid_counts = range(expression_count, expression_count * MAX_GROUP_PLOTS + 1, expression_count)
         if len(self.expressions) not in valid_counts:
             raise ValueError("그래프 수식 개수를 확인하세요.")
         if not isinstance(self.ranges, tuple) or len(self.ranges) != range_count:
@@ -142,6 +146,7 @@ class PlotData:
     curve_labels: tuple[str, ...] = ()
     layers: tuple[PlotData, ...] = ()
     show_all: bool = False
+    primary_layer_count: int = 1
 
     @property
     def plot_kind(self) -> str:
@@ -158,7 +163,8 @@ class PlotData:
                 or self.axis_names != other.axis_names or self.curve_labels != other.curve_labels
                 or len(self.curves) != len(other.curves)
                 or (self.z is None) != (other.z is None)
-                or self.show_all != other.show_all or len(self.layers) != len(other.layers)):
+                or self.show_all != other.show_all or len(self.layers) != len(other.layers)
+                or self.primary_layer_count != other.primary_layer_count):
             return False
         arrays = (self.x, self.y, *self.curves)
         previous = (other.x, other.y, *other.curves)
@@ -286,6 +292,20 @@ def _require_connected(valid: np.ndarray):
 
 def sample_plot_spec(spec: PlotSpec) -> PlotData:
     """Sample real expressions over the same bounded line/mesh grids as legacy plots."""
+    stride = _SPEC_FIELDS[spec.kind][0]
+    if spec.kind in ("plot3d", "parametric3d") and len(spec.expressions) > stride:
+        layers = []
+        for index, start in enumerate(range(0, len(spec.expressions), stride)):
+            style = spec.style
+            if spec.kind == "parametric3d" and not style.uniform_color:
+                colors = tuple(LINE_COLORS)
+                style = replace(style, line_color=colors[(colors.index(style.line_color) + index) % len(colors)])
+            elif spec.kind == "plot3d":
+                style = replace(style, colormap=COLOR_MAPS[(COLOR_MAPS.index(style.colormap) + index) % len(COLOR_MAPS)])
+            part = replace(spec, expressions=spec.expressions[start:start + stride], style=style)
+            layers.append(sample_plot_spec(part))
+        return replace(layers[0], layers=tuple(layers[1:]), primary_layer_count=len(layers))
+
     grid = len(spec.ranges) == 2
     names = [name for name, _, _ in spec.ranges]
     axes = [np.linspace(*_bounds(lower, upper, name), 65 if grid else 1201)

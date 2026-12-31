@@ -349,6 +349,44 @@ class SessionTests(unittest.TestCase):
         self.result("Out[1]", "2")
         self.result("f[3]", "6")
 
+    def test_spatial_lists_share_local_variables_and_compose_in_a_row(self):
+        self.result("a=2", "2")
+        self.result("t=7", "7")
+        self.result("f(u)=u^2", "u^2")
+        curves = "ParametricPlot3D[{{t,t,f[t]},{-t,t,a+t}},{t,0,a}]"
+        surfaces = "Plot3D[{x+y,x-y},{x,-1,1},{y,-1,1}]"
+        graph = self.evaluate(curves)
+        self.assertEqual(len(graph.layers), 1)
+        self.assertAlmostEqual(graph.x[-1], 2)
+        np.testing.assert_allclose(graph.layers[0].x, -graph.x)
+        np.testing.assert_allclose(graph.layers[0].z, 2 + graph.x)
+        self.assertNotEqual(graph.style.line_color, graph.layers[0].style.line_color)
+        self.assertEqual(self.session.history[-1], HistoryEntry("plot"))
+        row = self.evaluate(f"GraphicsRow[{{Plot[t,{{t,0,1}}],Show[{surfaces},{curves},PlotRange->All]}}]")
+        self.assertIsInstance(row, PlotGroup)
+        combined = row.plots[1]
+        self.assertEqual([layer.plot_kind for layer in combined.layers],
+                         ["plot3d", "parametric3d", "parametric3d"])
+        np.testing.assert_allclose(combined.layers[0].z, combined.x - combined.y)
+        self.result("t", "7")
+
+    def test_reject_malformed_3d_lists_and_excess_composite_layers(self):
+        surface = "Plot3D[{x,y,x+y},{x,0,1},{y,0,1}]"
+        extra = "Plot3D[x*y,{x,0,1},{y,0,1}]"
+        self.assertEqual(len(self.evaluate(f"Show[{surface},{surface}]").layers), 5)
+        for source in (
+            "ParametricPlot3D[{{t,t,t},t},{t,0,1}]",
+            "ParametricPlot3D[{{t,t},{t,t,t}},{t,0,1}]",
+            "ParametricPlot3D[{{t,t,t},{t,t,1/0}},{t,0,1}]",
+            "Plot3D[{x,y,x,y,x,y,x},{x,0,1},{y,0,1}]",
+            "Plot3D[{x,y,unknown[x]},{x,0,1},{y,0,1}]",
+            f"Show[{surface},{surface},{extra}]",
+            f"GraphicsRow[{{Show[{surface},{surface}],{extra}}}]",
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(self.evaluate(source).status, "INVALID_REQUEST")
+                self.assertEqual(self.session.history[-1], HistoryEntry("error"))
+
     def test_show_layers_graphs_of_the_same_dimension_in_one_evaluation(self):
         self.result("a=2", "2")
         line = "Plot[a*x,{x,0,1}]"
