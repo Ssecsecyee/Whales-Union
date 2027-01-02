@@ -4,8 +4,10 @@ from dataclasses import dataclass, field, replace
 from os import fstat
 import re
 
+from graphic_coordinates import decode_coordinates, decode_indices
 from notebook import Cell
-from saved_graphic import MAX_SAVED_GRAPHS, MAX_SAVED_LINES, MAX_SAVED_POINTS, SavedGraphic
+from saved_graphic import (MAX_FACE_SIZE, MAX_SAVED_FACES, MAX_SAVED_GRAPHS, MAX_SAVED_LINES,
+                           MAX_SAVED_POINTS, SavedGraphic)
 
 
 MAX_BYTES = 4 * 1024 * 1024
@@ -26,7 +28,9 @@ _INPUT_STYLES = {"Input", "Code"}
 _TEXT_STYLES = {"Text", "Title", "Subtitle", "Subsubtitle", "Section", "Subsection",
                 "Subsubsection", "Item", "Subitem"}
 _GRAPHIC_NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)`?(?:\*\^[+-]?[0-9]+)?")
-_STATIC_STYLES = ("RGBColor", "GrayLevel", "Hue", "AbsoluteThickness", "Thickness", "Opacity", "Dashing")
+_STATIC_STYLES = {"RGBColor", "GrayLevel", "Hue", "AbsoluteThickness", "Thickness", "Opacity", "Dashing",
+                  "EdgeForm", "FaceForm", "Specularity", "SpecularColor", "AbsoluteDashing"}
+_GRAPHIC_WRAPPERS = {"StyleBox", "TagBox", "GraphicsGroupBox", "GraphicsGroup3DBox"}
 
 
 class MathematicaSizeLimit(ValueError):
@@ -151,55 +155,136 @@ class _Syntax:
             return None
 
         lines = []
+        vertices = []
+        faces = []
         point_count = 0
+        vertex_ids = {}
 
-        def add_line(points):
+        def add_path(path, polygon):
             nonlocal point_count
-            if (not points or len(points) < 2 or len(lines) >= MAX_SAVED_LINES
-                    or point_count + len(points) > MAX_SAVED_POINTS):
-                raise ValueError("Unsupported saved graph geometry")
-            coordinates = []
-            for point in points:
-                values = self.items(point)
-                if values is None or len(values) != dimension:
-                    raise ValueError("Invalid saved graph coordinate")
-                point_values = []
-                for start, end in values:
-                    token = self.tokens[start] if start + 1 == end else ""
-                    if len(token) > 40 or not _GRAPHIC_NUMBER.fullmatch(token):
-                        raise ValueError("Invalid saved graph coordinate")
-                    point_values.append(float(token.replace("`", "").replace("*^", "e")))
-                coordinates.append(tuple(point_values))
-            lines.append(tuple(coordinates))
-            point_count += len(points)
+            if polygon:
+                if len(faces) >= MAX_SAVED_FACES or not 3 <= len(path) <= MAX_FACE_SIZE:
+                    raise ValueError("Invalid polygon size")
+                # Adjacent facets usually share vertices. Keep one copy in the
+                # preview and charge the face-index budget for each use.
+                face = []
+                for point in path:
+                    if point not in vertex_ids:
+                        vertex_ids[point] = len(vertices)
+                        vertices.append(point)
+                        point_count += 1
+                    face.append(vertex_ids[point])
+                faces.append(tuple(face))
+            else:
+                if len(lines) >= MAX_SAVED_LINES or len(path) < 2:
+                    raise ValueError("Invalid path size")
+                lines.append(path)
+                point_count += len(path)
+            if point_count > MAX_SAVED_POINTS:
+                raise ValueError("Saved graphic exceeds point budget")
 
-        def visit(part):
+        def visit(part, pool=None):
             pieces = self.items(part)
             if pieces is not None:
                 for piece in pieces:
-                    visit(piece)
+                    visit(piece, pool)
                 return
-            if any(self.call(part, name) is not None for name in _STATIC_STYLES):
+            head = self.tokens[part[0]] if part[0] < part[1] else ""
+            fields = self.call(part, head)
+            if not fields:
+                raise ValueError("Invalid saved graphic primitive")
+            if head in _STATIC_STYLES:
                 return
-            line_args = self.call(part, "LineBox")
-            if dimension == 3 and line_args is None:
-                line_args = self.call(part, "Line3DBox")
-            geometry = self.items(line_args[0]) if line_args and len(line_args) == 1 else None
-            if not geometry:
-                raise ValueError("Missing saved graph geometry")
-            # One line is a list of points. A multiline adds one list level.
-            first = self.items(geometry[0])
-            if first and self.items(first[0]) is not None:
-                for line in geometry:
-                    add_line(self.items(line))
+            if head in _GRAPHIC_WRAPPERS:
+                # Visit the graphics only. Styles, annotations and options stay opaque.
+                visit(fields[0], pool)
+                return
+            if head == ("GraphicsComplex3DBox" if dimension == 3 else "GraphicsComplexBox"):
+                if pool is not None or len(fields) < 2:
+                    raise ValueError("Invalid nested complex")
+                points = self.graphic_points(fields[0], dimension)
+                if not points or isinstance(points[0][0], tuple):
+                    raise ValueError("Expected a single coordinate table")
+                visit(fields[1], points)
+                return
+
+            polygon = head in ("Polygon3DBox", "PolygonBox") and dimension == 3
+            if not polygon and head != "LineBox" and not (dimension == 3 and head == "Line3DBox"):
+                raise ValueError("Unsupported saved graph primitive")
+            if any("".join(self.tokens[start:end]) != "VertexColors->None" for start, end in fields[1:]):
+                raise ValueError("Unsupported saved graph options")
+            if pool is not None:
+                paths = self.graphic_indices(fields[0])
+                for path in paths:
+                    if any(index < 1 or index > len(pool) for index in path):
+                        raise ValueError("Invalid one-based index")
+                    add_path(tuple(pool[index - 1] for index in path), polygon)
             else:
-                add_line(geometry)
+                points = self.graphic_points(fields[0], dimension)
+                paths = points if isinstance(points[0][0], tuple) else (points,)
+                for path in paths:
+                    add_path(path, polygon)
 
         try:
             visit(args[0])
-            return SavedGraphic(dimension, tuple(lines))
+            return SavedGraphic(dimension, tuple(lines), vertices=tuple(vertices), faces=tuple(faces))
         except ValueError:
             return None
+
+    def graphic_points(self, span, dimension):
+        """Read explicit or packed coordinates, preserving separate paths."""
+        compressed = self.call(span, "CompressedData")
+        if compressed and len(compressed) == 1:
+            payload = self.string(compressed[0])
+            if payload is not None:
+                return decode_coordinates(payload, dimension)
+        geometry = self.items(span)
+        if not geometry or len(geometry) > MAX_SAVED_POINTS:
+            raise ValueError("Missing saved graph geometry")
+
+        def coordinate(point):
+            values = self.items(point)
+            if not values or len(values) != dimension:
+                raise ValueError("Invalid saved graphic point")
+            coordinates = []
+            for start, end in values:
+                token = self.tokens[start] if start + 1 == end else ""
+                if len(token) > 40 or not _GRAPHIC_NUMBER.fullmatch(token):
+                    raise ValueError("Invalid saved graphic coordinate")
+                coordinates.append(float(token.replace("`", "").replace("*^", "e")))
+            return tuple(coordinates)
+
+        first = self.items(geometry[0])
+        if first and self.items(first[0]) is not None:
+            paths = [self.items(path) for path in geometry]
+            if any(not path for path in paths) or sum(map(len, paths)) > MAX_SAVED_POINTS:
+                raise ValueError("Invalid saved graph paths")
+            return tuple(tuple(map(coordinate, path)) for path in paths)
+        return tuple(map(coordinate, geometry))
+
+    def graphic_indices(self, span):
+        """Return one or more paths of strictly positive GraphicsComplex indices."""
+        compressed = self.call(span, "CompressedData")
+        if compressed and len(compressed) == 1:
+            payload = self.string(compressed[0])
+            if payload is not None:
+                raw = decode_indices(payload)
+                return raw if isinstance(raw[0], tuple) else (raw,)
+        geometry = self.items(span)
+        if not geometry:
+            raise ValueError("Missing graph indices")
+        paths = [self.items(path) for path in geometry] if self.items(geometry[0]) is not None else [geometry]
+        if any(not path for path in paths) or len(paths) > MAX_SAVED_FACES:
+            raise ValueError("Invalid graph indices")
+
+        def index(field):
+            start, end = field
+            token = self.tokens[start] if start + 1 == end else ""
+            if not re.fullmatch("[1-9][0-9]{0,5}", token):
+                raise ValueError("Expected a one-based integer")
+            return int(token)
+
+        return tuple(tuple(map(index, path)) for path in paths)
 
     def content(self, span, *, formula=False):
         value = self.string(span, formula=formula)
