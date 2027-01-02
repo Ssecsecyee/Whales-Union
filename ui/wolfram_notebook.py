@@ -1,5 +1,6 @@
 """Interchange a static subset of Wolfram Notebook expressions without evaluation."""
 
+from bisect import bisect_left
 from dataclasses import dataclass, field, replace
 from os import fstat
 import re
@@ -53,9 +54,12 @@ class _SourceCell:
     content: tuple[int, int]
     first_output: int | None = None
     rich_text: bool = False
+    protected: bool = False
+    annotated: bool = False
 
 
-_STALE_NOTE = 'Cell["Previous output (input edited; not recalculated)", "Text", CellTags->"WUPreviousOutput"]'
+_STALE_TEXT = "Previous output (input edited; not recalculated)"
+_STALE_NOTE = f'Cell["{_STALE_TEXT}", "Text", CellTags->"WUPreviousOutput"]'
 
 
 def _unquote(token, *, formula=False):
@@ -77,6 +81,7 @@ class _Syntax:
     def __init__(self, source):
         self.tokens = []
         self.starts = []
+        self.comments = []
         self.closers = {}
         stack = []
         offset = 0
@@ -87,6 +92,7 @@ class _Syntax:
             token = match[0]
             offset = match.end()
             if token == "(*":
+                self.comments.append(match.start())
                 depth = 1
                 while depth:
                     comment = _COMMENT.search(source, offset)
@@ -387,7 +393,14 @@ def _parse_nb(raw, locations=None):
     imported = 0
     imported_graphics = 0
 
-    def visit(siblings):
+    def locked(options):
+        for first, end in options:
+            option = "".join(syntax.tokens[first:end])
+            if option.startswith(("Editable->", "Editable:>")) and option != "Editable->True":
+                return True
+        return False
+
+    def visit(siblings, protected):
         nonlocal skipped, outputs, skipped_outputs, imported, imported_graphics
         previous_input = None
         for entry in siblings:
@@ -396,13 +409,14 @@ def _parse_nb(raw, locations=None):
             grouped = syntax.items(group[0]) if group else None
             if grouped is not None:
                 previous_input = None
-                visit(grouped)
+                visit(grouped, protected or locked(args[1:]))
                 continue
 
             style = syntax.string(args[1]) if args and len(args) >= 2 else None
             if style == "Text" and previous_input is not None and len(args) == 3:
-                start, end = entry
-                if source[syntax.starts[start]:syntax.starts[end - 1] + 1] == _STALE_NOTE:
+                start, end = args[2]
+                if (syntax.string(args[0]) == _STALE_TEXT
+                        and "".join(syntax.tokens[start:end]) == 'CellTags->"WUPreviousOutput"'):
                     previous_input.mathematica_stale = True
                     continue
             if style == "Output":
@@ -450,7 +464,11 @@ def _parse_nb(raw, locations=None):
                     first, end = content
                     region = syntax.starts[first], syntax.starts[end - 1] + len(syntax.tokens[end - 1])
                     rich = kind == "text" and syntax.string(content) is None
-                    locations.append(_SourceCell(region, rich_text=rich))
+                    comment = bisect_left(syntax.comments, region[0])
+                    annotated = comment < len(syntax.comments) and syntax.comments[comment] < region[1]
+                    locations.append(_SourceCell(
+                        region, rich_text=rich, protected=protected or locked(args[2:]), annotated=annotated,
+                    ))
                 cells.append(cell)
                 if kind == "math":
                     previous_input = cell
@@ -458,7 +476,7 @@ def _parse_nb(raw, locations=None):
             if imported > MAX_CELLS:
                 raise ValueError(INVALID_NOTEBOOK)
 
-    visit(entries)
+    visit(entries, locked(notebook[1:]))
     if not cells:
         raise ValueError(NO_CELLS)
     return cells, ImportReport(skipped, outputs, skipped_outputs, raw)
@@ -494,6 +512,10 @@ def _patch_notebook(cells, original):
             continue
         if location.rich_text:
             raise ValueError("서식이 포함된 설명 셀의 변경은 .wun 사본으로 저장하세요.")
+        if location.protected:
+            raise ValueError("편집 제한이 걸린 셀의 변경은 .wun 사본으로 저장하세요.")
+        if location.annotated:
+            raise ValueError("내부 주석이 포함된 셀의 변경은 .wun 사본으로 저장하세요.")
         start, end = location.content
         if cell.kind == "text":
             replacement = _quoted(cell.text)

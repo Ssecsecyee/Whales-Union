@@ -116,6 +116,21 @@ Notebook[{
         with self.assertRaises(ValueError):
             encode_nb(cells)
 
+    def test_source_splicing_refuses_protected_or_annotated_edits(self):
+        cases = (
+            (b'Notebook[{Cell[BoxData[RowBox[{"x",(* keep me *)"+","y"}]],"Input"]}]', "내부 주석"),
+            (b'Notebook[{Cell[BoxData["x"],"Input",Editable -> False]}]', "편집 제한"),
+            (b'Notebook[{Cell[BoxData["x"],"Input"]},Editable->False]', "편집 제한"),
+            (b'Notebook[{Cell[CellGroupData[{Cell[BoxData["x"],"Input"]},Open],Editable->False]}]', "편집 제한"),
+        )
+        for source, error in cases:
+            with self.subTest(source=source):
+                cells, report = self.read(source)
+                self.assertEqual(encode_nb(cells, original=report.original), source)
+                cells[0].text = "z"
+                with self.assertRaisesRegex(ValueError, error):
+                    encode_nb(cells, original=report.original)
+
     def test_textdata_string_preserves_wrapper_and_mixed_format_edits_are_blocked(self):
         source = b'Notebook[{Cell[TextData["title"],"Text"],Cell[TextData[{"a",StyleBox["b",Bold]}],"Text"]}]'
         cells, report = self.read(source)

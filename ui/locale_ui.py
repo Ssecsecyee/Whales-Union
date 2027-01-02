@@ -135,6 +135,8 @@ _ENGLISH = {
     "동적 출력의 저장된 정적 미리보기": "Saved static preview of dynamic output",
     "Mathematica 원본 포함": "Includes original Mathematica content",
     "서식이 포함된 설명 셀의 변경은 .wun 사본으로 저장하세요.": "Save edits to formatted text cells in a .wun copy to preserve their formatting.",
+    "편집 제한이 걸린 셀의 변경은 .wun 사본으로 저장하세요.": "Save edits to protected cells in a .wun copy.",
+    "내부 주석이 포함된 셀의 변경은 .wun 사본으로 저장하세요.": "Save edits to cells with embedded comments in a .wun copy.",
     "사본에 표시되지 않은 원본 셀과 동적 코드도 포함됩니다. 신뢰하는 문서만 내보내세요.": "The copy includes hidden original cells and dynamic code. Only export documents you trust.",
     "셀을 추가·삭제·이동하거나 종류를 바꾼 문서는 .nb 원본 구조로 저장할 수 없습니다. .wun 사본으로 저장하세요.": "Cell order, count or type changed. Save a .wun copy to preserve the original notebook.",
     "저장된 출력을 보존할 원본이 없습니다. .wun 사본으로 저장하세요.": "No original notebook is available to preserve saved outputs. Save a .wun copy.",
