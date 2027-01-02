@@ -6,7 +6,7 @@ from unittest import TestCase
 
 from notebook import Cell, encode, load
 from saved_graphic import SavedGraphic, saved_graphic_plot
-from wolfram_notebook import MAX_BYTES, ImportReport, MathematicaSizeLimit, encode_nb, read_nb
+from wolfram_notebook import MAX_BYTES, MAX_DEPTH, ImportReport, MathematicaSizeLimit, encode_nb, read_nb
 
 
 class NotebookInterchangeTests(TestCase):
@@ -323,6 +323,27 @@ Notebook[{
             (cell,), report = self.read(data.encode())
             self.assertEqual(report.skipped_outputs, 1)
             self.assertFalse(cell.mathematica_graphics)
+
+    def test_deep_typeset_rows_are_preserved_with_a_bounded_delimiter_stack(self):
+        # https://reference.wolfram.com/language/ref/RowBox.html (Details)
+        def document(depth):
+            # Notebook/List + Cell + BoxData contribute four levels.
+            rows = (depth - 4) // 2
+            prefix = b'RowBox[{' * rows
+            suffix = b'}]' * rows
+            if depth % 2:
+                prefix += b'SqrtBox['
+                suffix = b']' + suffix
+            return b'Notebook[{Cell[BoxData[' + prefix + b'"x"' + suffix + b'],"Input"]}]'
+
+        for depth in (68, MAX_DEPTH):
+            with self.subTest(depth=depth):
+                cells, report = self.read(document(depth))
+                self.assertEqual([cell.text for cell in cells], ["x"])
+                self.assertEqual(report.skipped_cells, 0)
+
+        with self.assertRaises(ValueError):
+            self.read(document(MAX_DEPTH + 1))
 
     def test_utf16_and_malformed_documents(self):
         data = 'Notebook[{Cell["한글", "Text"]}]'.encode("utf-16")

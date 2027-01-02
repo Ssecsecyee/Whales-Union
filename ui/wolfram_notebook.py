@@ -12,7 +12,8 @@ from saved_graphic import (MAX_FACE_SIZE, MAX_SAVED_FACES, MAX_SAVED_GRAPHS, MAX
 
 
 MAX_BYTES = 4 * 1024 * 1024
-MAX_DEPTH = 64
+# Typeset output in kkt-conditions.nb reaches 68 delimiter levels.
+MAX_DEPTH = 96
 MAX_CELLS = 500
 INVALID_NOTEBOOK = "Mathematica 노트북 형식이 올바르지 않거나 지원 범위를 벗어났습니다."
 NO_CELLS = "가져올 수 있는 Mathematica 수식 또는 텍스트 셀이 없습니다."
