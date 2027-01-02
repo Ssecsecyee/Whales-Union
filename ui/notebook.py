@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
@@ -99,6 +100,8 @@ class Cell:
     direct_view: str = ""
     mathematica_outputs: list[str] = field(default_factory=list)
     mathematica_hidden_outputs: int = 0
+    mathematica_index: int | None = field(default=None, compare=False, repr=False)
+    mathematica_stale: bool = False
     mathematica_graphics: list[SavedGraphic] = field(default_factory=list)
     derivative_order: int = field(default=1, repr=False)
 
@@ -185,6 +188,11 @@ class Cell:
         if type(hidden_outputs) is not int or hidden_outputs < 0:
             raise ValueError("저장된 출력 개수가 올바르지 않습니다.")
         has_math_results = version == VERSION and kind == "math"
+        source_index = data.get("mathematica_index") if version == VERSION else None
+        stale = data.get("mathematica_stale", False) if has_math_results else False
+        if ((source_index is not None and (type(source_index) is not int or source_index < 0))
+                or type(stale) is not bool):
+            raise ValueError("Mathematica 셀 연결이 올바르지 않습니다.")
         result_texts = [string(item) for item in items(data.get("mathematica_outputs", []))] if has_math_results else []
         graphic_records = items(data.get("mathematica_graphics", [])) if has_math_results else []
         if len(graphic_records) > MAX_SAVED_GRAPHS:
@@ -202,6 +210,8 @@ class Cell:
             direct_view=direct_view,
             mathematica_outputs=result_texts,
             mathematica_hidden_outputs=hidden_outputs,
+            mathematica_index=source_index,
+            mathematica_stale=stale,
             mathematica_graphics=graphics,
             **plot_fields,
         )
@@ -214,17 +224,23 @@ class CellGroup:
     collapsed: bool
 
 
-def encode(cells: list[Cell], groups: Sequence[CellGroup] = ()) -> bytes:
+def encode(cells: list[Cell], groups: Sequence[CellGroup] = (), *, original_nb: bytes | None = None) -> bytes:
     if sum(len(cell.mathematica_graphics) for cell in cells) > MAX_SAVED_GRAPHS:
         raise ValueError("저장 그래프 개수가 한도를 넘었습니다.")
     records = [asdict(cell) for cell in cells]
     for record in records:
         del record["derivative_order"]
+        if record["mathematica_index"] is None:
+            del record["mathematica_index"]
+        if not record["mathematica_stale"]:
+            del record["mathematica_stale"]
         for field in ("fraction_view", "direct_view", "mathematica_outputs",
                       "mathematica_hidden_outputs", "mathematica_graphics"):
             if not record[field]:
                 del record[field]
     document = {"format": FORMAT, "version": VERSION, "cells": records}
+    if original_nb is not None:
+        document["mathematica_source"] = base64.b64encode(original_nb).decode("ascii")
     if groups:
         document["groups"] = [asdict(group) for group in groups]
     return (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
@@ -236,6 +252,11 @@ def load(path: Path) -> list[Cell]:
 
 
 def load_document(path: Path) -> tuple[list[Cell], list[CellGroup]]:
+    cells, groups, _ = read_document(path)
+    return cells, groups
+
+
+def read_document(path: Path) -> tuple[list[Cell], list[CellGroup], bytes | None]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         version = data["version"]
@@ -254,6 +275,16 @@ def load_document(path: Path) -> tuple[list[Cell], list[CellGroup]]:
                     raise ValueError("셀 묶음 범위가 올바르지 않습니다.")
                 groups.append(CellGroup(first, last, collapsed))
                 previous = last
-        return cells, groups
+        original_nb = None
+        if "mathematica_source" in data:
+            from wolfram_notebook import MAX_BYTES
+
+            payload = string(data["mathematica_source"])
+            if not payload or len(payload) > 4 * ((MAX_BYTES + 2) // 3):
+                raise ValueError("Mathematica 원본 크기가 올바르지 않습니다.")
+            original_nb = base64.b64decode(payload, validate=True)
+            if not 0 < len(original_nb) <= MAX_BYTES:
+                raise ValueError("Mathematica 원본 크기가 올바르지 않습니다.")
+        return cells, groups, original_nb
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise ValueError(f"노트북 문서가 올바르지 않습니다. {exc}") from exc

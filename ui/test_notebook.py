@@ -17,7 +17,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import Qt, QElapsedTimer, QSettings
 from PySide6.QtGui import QFont, QInputMethodEvent, QTextCursor
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialog, QLabel, QPlainTextEdit, QToolButton, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QLabel, QMessageBox, QPlainTextEdit, QToolButton, QWidget
 
 from main import NotebookWindow, math_html
 from notebook import Cell, CellGroup, Output, load, load_document
@@ -1145,6 +1145,42 @@ window.close()
             native = Path(folder) / "native.wun"
             self.assertTrue(window.write_path(native))
             self.assertEqual(load(native)[1].text, "Expand[(x+1)^2]")
+
+    def test_nb_copy_preserves_raw_outputs_through_native_save_and_marks_stale(self):
+        window = self.window
+        data = (b'Notebook[{Cell["Note","Text"],Cell[BoxData["1+1"],"Input"],'
+                b'Cell[BoxData["2"],"Output"],Cell[BoxData[UnknownBox[foo]],"Output"]}]')
+        with tempfile.TemporaryDirectory() as folder:
+            original = Path(folder) / "source.nb"
+            original.write_bytes(data)
+            self.assertTrue(window.open_path(original))
+            window.cells[0].editor.setPlainText("Changed")
+            native = Path(folder) / "copy.wun"
+            self.assertTrue(window.write_path(native))
+            self.assertTrue(window.open_path(native))
+            target = Path(folder) / "copy.nb"
+            with patch("main.QMessageBox.warning", return_value=QMessageBox.StandardButton.Cancel):
+                self.assertFalse(window.write_nb_path(target))
+            self.assertFalse(target.exists())
+            with patch("main.QMessageBox.warning", return_value=QMessageBox.StandardButton.Save):
+                self.assertTrue(window.write_nb_path(target))
+            self.assertEqual(target.read_bytes(), data.replace(b'"Note"', b'"Changed"'))
+            self.assertEqual(original.read_bytes(), data)
+            self.assertTrue(window.open_path(target))
+            window.cells[1].editor.setPlainText("2+2")
+            box = window.cells[1].findChild(QWidget, "mathematicaOutput")
+            self.assertIn(tr("수정 전 입력의 저장 결과 · 재계산 필요"),
+                          [child.text() for child in box.findChildren(QLabel)])
+            self.assertTrue(window.write_path(native))
+            self.assertTrue(window.open_path(native))
+            self.assertTrue(window.cells[1].cell.mathematica_stale)
+            self.assertIsNone(window.worker)
+            self.assertEqual(window.session.history, ())
+            window.add_cell(Cell(text="x"))
+            with patch("main.QMessageBox.critical") as failure:
+                self.assertFalse(window.write_nb_path(target))
+            failure.assert_called_once()
+            self.assertEqual(target.read_bytes(), data.replace(b'"Note"', b'"Changed"'))
 
     def test_saved_mathematica_output_visible_without_entering_evaluation_history(self):
         window = self.window

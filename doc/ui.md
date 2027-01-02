@@ -19,11 +19,15 @@ python ui/main.py 'C:\path\to\notebook.wun'
 
 ## Mathematica 노트북 열기와 저장
 
+기존 `.nb`에서 설명이나 입력만 고칠 때는 **파일 → Mathematica 노트북으로 저장**으로 다른 이름의 사본을 만든다. 원본의 셀 순서, 그룹, 옵션, 숨겨진 코드와 미표시 출력까지 함께 보존한다. 변경한 수식의 옛 결과에는 재계산이 필요한 이전 출력임을 표시한다. 새로 계산한 WU 결과는 `.wun`에 저장한다.
+
+가져온 셀의 추가·삭제·순서·종류 변경, 복합 서식을 평문으로 바꾸는 편집은 원본 구조를 보장할 수 없어 `.nb` 내보내기를 중단한다. 이때 `.wun`으로 보관하면 편집본과 원래 `.nb` 데이터가 함께 남는다. 사본에도 원본의 숨은 정보가 포함되므로 공유 전에 확인한다. `.wun` 사본에서 원본 내용을 다시 내보낼 때는 새 파일명과 확인이 필요하다.
+
 **파일 → 열기**에서 `.nb`를 선택하면 지원하는 수식과 텍스트를 새 작업 문서로 가져온다. 가져온 수식은 사용자 실행 시 계산한다. **파일 → Mathematica 노트북으로 저장**은 편집 중인 수식과 텍스트를 `.nb` 사본으로 만든다. Whales Union 작업 상태를 보존하려면 기본 저장 형식인 `.wun`도 사용한다.
 
 가져오기는 일반 `Notebook`·`Cell`, `BoxData`의 `RowBox` 및 기본 분수·거듭제곱·근호, 일반 텍스트를 지원한다. 양방향 파일 범위는 4 MiB 및 지원 셀 500개까지다. 범위 밖의 셀은 건너뛰고 수를 알려 준다. 가져온 원본에는 덮어쓰지 않는다. 수식은 입력 원문을 중심으로 옮기므로 타사 프로그램 전용 문법은 해당 프로그램에서 추가 편집이 필요할 수 있다. [Wolfram NB](https://reference.wolfram.com/language/ref/format/NB.html) · [Cell](https://reference.wolfram.com/language/ref/Cell.html) · [RowBox](https://reference.wolfram.com/language/ref/RowBox.html)
 
-입력에 이어 저장된 숫자·수식·텍스트 `Output` 셀은 **Mathematica에서 저장된 결과**로 표시한다. 지원하지 않는 입력도 이해 가능한 저장 출력이 있으면 그대로 볼 수 있다. 예를 들어 같은 셀 묶음에서 `Cell[BoxData["UnavailableMethod[x]"], "Input"]` 뒤에 `Cell[BoxData["42"], "Output"]`이 오면 계산 없이 42가 표시된다. `.wun` 사본에는 출처와 결과가 남는다. 새로 실행하면 Whales Union 결과가 별도로 표시되며, `Out[n]`은 실제 실행 이력만 참조한다. 연결할 입력이 없는 출력은 건너뛴다. `.nb`로 내보낼 때는 수식 입력과 텍스트를 저장한다. [Wolfram CellGroupData](https://reference.wolfram.com/language/ref/CellGroupData.html)
+입력에 이어 저장된 숫자·수식·텍스트 `Output` 셀은 **Mathematica에서 저장된 결과**로 표시한다. 지원하지 않는 입력도 이해 가능한 저장 출력이 있으면 그대로 볼 수 있다. 예를 들어 같은 셀 묶음에서 `Cell[BoxData["UnavailableMethod[x]"], "Input"]` 뒤에 `Cell[BoxData["42"], "Output"]`이 오면 계산 없이 42가 표시된다. `.wun` 사본에는 출처와 결과가 남는다. 새로 실행하면 Whales Union 결과가 별도로 표시되며, `Out[n]`은 실제 실행 이력만 참조한다. 연결할 입력이 없는 출력은 건너뛴다. 새 문서는 입력과 설명을 내보내며, 가져온 문서는 위 원본 보존 규칙을 따른다. [Wolfram CellGroupData](https://reference.wolfram.com/language/ref/CellGroupData.html)
 
 저장된 `GraphicsBox`와 `Graphics3DBox`에서 숫자 좌표가 명시된 `LineBox`를 읽는다. 3D에서는 `Line3DBox`도 읽는다. 선 하나에 좌표 목록이 여러 개 있으면 각 경로를 분리해 표시한다. 그래프 하나에 최대 100개 경로와 총 4,000점, 문서 하나에 최대 12개 그래프를 가져온다. 미리보기는 입력 아래와 `.wun` 사본에 남고 실행 이력을 만들지 않는다. 원본 스타일과 축 옵션은 복원하지 않는다. 압축 좌표, 동적 요소, 곡면 메시 등은 미지원 출력으로 안내한다. [Wolfram Notebook](https://reference.wolfram.com/language/ref/Notebook) · [ToBoxes](https://reference.wolfram.com/language/ref/ToBoxes.html) · [Line](https://reference.wolfram.com/language/ref/Line.html)
 

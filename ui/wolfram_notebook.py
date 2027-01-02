@@ -1,6 +1,6 @@
 """Interchange a static subset of Wolfram Notebook expressions without evaluation."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from os import fstat
 import re
 
@@ -41,6 +41,17 @@ class ImportReport:
     skipped_cells: int
     output_cells: int
     skipped_outputs: int
+    original: bytes = field(default=b"", compare=False, repr=False)
+
+
+@dataclass
+class _SourceCell:
+    content: tuple[int, int]
+    first_output: int | None = None
+    rich_text: bool = False
+
+
+_STALE_NOTE = 'Cell["Previous output (input edited; not recalculated)", "Text", CellTags->"WUPreviousOutput"]'
 
 
 def _unquote(token, *, formula=False):
@@ -61,6 +72,7 @@ class _Syntax:
 
     def __init__(self, source):
         self.tokens = []
+        self.starts = []
         self.closers = {}
         stack = []
         offset = 0
@@ -90,6 +102,7 @@ class _Syntax:
                 if not stack or _PAIRS[stack[-1][0]] != token:
                     raise ValueError(INVALID_NOTEBOOK)
                 self.closers[stack.pop()[1]] = index
+            self.starts.append(match.start())
             self.tokens.append(token)
         if stack:
             raise ValueError(INVALID_NOTEBOOK)
@@ -245,8 +258,21 @@ def read_nb(path):
         raw = stream.read(MAX_BYTES + 1)
         if len(raw) > MAX_BYTES:
             raise MathematicaSizeLimit(max(len(raw), fstat(stream.fileno()).st_size), MAX_BYTES)
+    return _parse_nb(raw)
+
+
+def _source_encoding(raw):
+    if raw.startswith(b"\xff\xfe"):
+        return "utf-16-le", 2
+    if raw.startswith(b"\xfe\xff"):
+        return "utf-16-be", 2
+    return "utf-8", 3 if raw.startswith(b"\xef\xbb\xbf") else 0
+
+
+def _parse_nb(raw, locations=None):
+    encoding, offset = _source_encoding(raw)
     try:
-        source = raw.decode("utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig")
+        source = raw[offset:].decode(encoding)
     except UnicodeError as exc:
         raise ValueError(INVALID_NOTEBOOK) from exc
     syntax = _Syntax(source)
@@ -274,8 +300,17 @@ def read_nb(path):
                 continue
 
             style = syntax.string(args[1]) if args and len(args) >= 2 else None
+            if style == "Text" and previous_input is not None and len(args) == 3:
+                start, end = entry
+                if source[syntax.starts[start]:syntax.starts[end - 1] + 1] == _STALE_NOTE:
+                    previous_input.mathematica_stale = True
+                    continue
             if style == "Output":
                 outputs += 1
+                if locations is not None and previous_input is not None:
+                    origin = locations[previous_input.mathematica_index]
+                    if origin.first_output is None:
+                        origin.first_output = syntax.starts[entry[0]]
                 value = syntax.cell_content(args[0]) if previous_input is not None else None
                 if value is not None and "\0" not in value:
                     previous_input.mathematica_outputs.append(value)
@@ -305,6 +340,17 @@ def read_nb(path):
                     skipped += 1
                     continue
                 cell = Cell(kind=kind, text=value)
+                cell.mathematica_index = len(cells)
+                if locations is not None:
+                    content = args[0]
+                    if kind == "text":
+                        text_data = syntax.call(content, "TextData")
+                        if text_data and len(text_data) == 1 and syntax.string(text_data[0]) is not None:
+                            content = text_data[0]
+                    first, end = content
+                    region = syntax.starts[first], syntax.starts[end - 1] + len(syntax.tokens[end - 1])
+                    rich = kind == "text" and syntax.string(content) is None
+                    locations.append(_SourceCell(region, rich_text=rich))
                 cells.append(cell)
                 if kind == "math":
                     previous_input = cell
@@ -315,7 +361,7 @@ def read_nb(path):
     visit(entries)
     if not cells:
         raise ValueError(NO_CELLS)
-    return cells, ImportReport(skipped, outputs, skipped_outputs)
+    return cells, ImportReport(skipped, outputs, skipped_outputs, raw)
 
 
 _FORMULA = re.compile(r'"(?:[^"\\]|\\[\s\S])*"|[A-Za-z][A-Za-z0-9]*|'
@@ -329,8 +375,56 @@ def _quoted(text):
     return '"' + text.translate(_QUOTE) + '"'
 
 
-def encode_nb(cells):
+def _patch_notebook(cells, original):
+    """Splice edits into the source without interpreting opaque boxes or options."""
+    if not original or len(original) > MAX_BYTES:
+        raise ValueError(INVALID_NOTEBOOK)
+    locations = []
+    inputs, _ = _parse_nb(original, locations)
+    if len(inputs) != len(cells) or any(
+            cell.mathematica_index != index or cell.kind != prior.kind
+            for index, (cell, prior) in enumerate(zip(cells, inputs))):
+        raise ValueError("셀을 추가·삭제·이동하거나 종류를 바꾼 문서는 .nb 원본 구조로 저장할 수 없습니다. .wun 사본으로 저장하세요.")
+    encoding, offset = _source_encoding(original)
+    source = original[offset:].decode(encoding)
+    pieces = []
+    position = 0
+    for cell, prior, location in zip(cells, inputs, locations):
+        if cell.text == prior.text:
+            continue
+        if location.rich_text:
+            raise ValueError("서식이 포함된 설명 셀의 변경은 .wun 사본으로 저장하세요.")
+        start, end = location.content
+        if cell.kind == "text":
+            replacement = _quoted(cell.text)
+        else:
+            tokens = ", ".join(_quoted(token) for token in _FORMULA.findall(cell.text))
+            replacement = f"BoxData[RowBox[{{{tokens}}}]]"
+        pieces.extend((source[position:start], replacement))
+        position = end
+        if location.first_output is not None and not prior.mathematica_stale:
+            # Keep the original output expressions intact, including opaque graph boxes.
+            pieces.extend((source[position:location.first_output], _STALE_NOTE, ",\n"))
+            position = location.first_output
+    if not pieces:
+        return original
+    pieces.append(source[position:])
+    result = original[:offset] + "".join(pieces).encode(encoding)
+    if len(result) > MAX_BYTES:
+        raise MathematicaSizeLimit(len(result), MAX_BYTES)
+    reopened, _ = _parse_nb(result)
+    if [(cell.kind, cell.text) for cell in reopened] != [(cell.kind, cell.text) for cell in cells]:
+        raise ValueError(INVALID_NOTEBOOK)
+    return result
+
+
+def encode_nb(cells, *, original=None):
     """Write readable Notebook/Cell/BoxData expressions for editable source cells."""
+    if original is not None:
+        return _patch_notebook(cells, original)
+    if any(cell.mathematica_index is not None or cell.mathematica_outputs
+           or cell.mathematica_hidden_outputs or cell.mathematica_graphics for cell in cells):
+        raise ValueError("저장된 출력을 보존할 원본이 없습니다. .wun 사본으로 저장하세요.")
     result = []
     for cell in cells:
         if cell.kind == "text":

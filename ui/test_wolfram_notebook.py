@@ -74,6 +74,56 @@ Notebook[{
         self.assertEqual(result[3].text, "Plot[sin(x),{x,-2,3}]")
         self.assertEqual(report, ImportReport(0, 0, 0))
 
+    def test_editing_one_note_preserves_opaque_outputs_and_group_structure(self):
+        source = ('(* raw *)\r\nNotebook[{Cell["old", "Text", CellID->4],\r\n'
+                  'Cell[CellGroupData[{Cell[BoxData["f[x]"],"Input"],'
+                  'Cell[BoxData[GraphicsBox[LineBox[{{0,0},{1,1}}]]],"Output"],'
+                  'Cell[BoxData[DynamicBox[unavailable[x]]],"Output"]},Closed]],'
+                  'Cell[BoxData[unrecognized[1]],"Custom"]},WindowSize->{500,300}]')
+        for encoding in ("utf-8", "utf-8-sig", "utf-16", "utf-16-be"):
+            with self.subTest(encoding=encoding):
+                bom = b"\xfe\xff" if encoding == "utf-16-be" else b""
+                original = bom + source.encode(encoding)
+                cells, report = self.read(original)
+                self.assertEqual(encode_nb(cells, original=report.original), original)
+                cells[0].text = '새 "설명"'
+                expected = source.replace('"old"', '"새 \\"설명\\""')
+                data = encode_nb(cells, original=report.original)
+                self.assertEqual(data, bom + expected.encode(encoding))
+                restored, stats = self.read(data)
+                self.assertEqual(len(restored[1].mathematica_graphics), 1)
+                self.assertEqual(stats.skipped_outputs, 1)
+                self.assertFalse(restored[1].mathematica_stale)
+
+    def test_updated_formula_marks_origin_output_stale_and_preserves_other_outputs(self):
+        data = b'Notebook[{Cell[BoxData["1+1"],"Input"],Cell[BoxData["2"],"Output"],Cell["x","Input"],Cell["x","Output"]}]'
+        cells, report = self.read(data)
+        cells[0].text = "2+2"
+        changed = encode_nb(cells, original=report.original)
+        restored, _ = self.read(changed)
+        self.assertEqual([cell.mathematica_stale for cell in restored], [True, False])
+        self.assertEqual([cell.mathematica_outputs for cell in restored], [["2"], ["x"]])
+        self.assertTrue(changed.endswith(b'Cell[BoxData["2"],"Output"],Cell["x","Input"],Cell["x","Output"]}]'))
+        restored[0].text = "3+3"
+        self.assertEqual(encode_nb(restored, original=changed).count(b"Previous output"), 1)
+
+    def test_edited_structure_or_missing_source_refuses_lossy_export(self):
+        cells, report = self.read(b'Notebook[{Cell["a","Input"],Cell["1","Output"],Cell["b","Input"]}]')
+        for changed in (cells[::-1], cells[:1], cells + [Cell(text="x")], []):
+            with self.assertRaises(ValueError):
+                encode_nb(changed, original=report.original)
+        with self.assertRaises(ValueError):
+            encode_nb(cells)
+
+    def test_textdata_string_preserves_wrapper_and_mixed_format_edits_are_blocked(self):
+        source = b'Notebook[{Cell[TextData["title"],"Text"],Cell[TextData[{"a",StyleBox["b",Bold]}],"Text"]}]'
+        cells, report = self.read(source)
+        cells[0].text = "changed"
+        self.assertEqual(encode_nb(cells, original=report.original), source.replace(b'title', b'changed'))
+        cells[1].text = "changed too"
+        with self.assertRaisesRegex(ValueError, "wun"):
+            encode_nb(cells, original=report.original)
+
     def test_reads_text_styles_and_inline_math_without_evaluating_boxes(self):
         data = b'''Notebook[{
           Cell[TextData["Plain"],"Text"],

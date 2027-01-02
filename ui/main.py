@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bindings" / "python"))
 from whales_union import Engine, Operation
-from notebook import Cell, CellGroup, Output, OPERATIONS, PLOT_KINDS, VARIABLE_OPERATIONS, encode, load_document
+from notebook import Cell, CellGroup, Output, OPERATIONS, PLOT_KINDS, VARIABLE_OPERATIONS, encode, read_document
 from wolfram_notebook import MathematicaSizeLimit, encode_nb, read_nb
 from matlab_script import UnsupportedMatlabSyntax, encode_m, read_m
 from commands import command_name, parse_command, plot_axis_names
@@ -261,13 +261,16 @@ class CellWidget(QFrame):
         self.direct_editor: DirectEditor | None = None
         self.last_direct_field: QLineEdit | None = None
 
+        self.saved_caption = None
         if cell.mathematica_outputs or cell.mathematica_hidden_outputs or cell.mathematica_graphics:
             saved_box = QWidget()
             saved_box.setObjectName("mathematicaOutput")
             saved_layout = QVBoxLayout(saved_box)
             saved_layout.setContentsMargins(4, 0, 0, 1)
             saved_layout.setSpacing(2)
-            saved_layout.addWidget(label(tr("Mathematica에서 저장된 결과"), "outputCaption"))
+            self.saved_caption = label(tr("수정 전 입력의 저장 결과 · 재계산 필요" if cell.mathematica_stale
+                                          else "Mathematica에서 저장된 결과"), "outputCaption")
+            saved_layout.addWidget(self.saved_caption)
             graphics = {graphic.output_index: graphic for graphic in cell.mathematica_graphics}
             output_texts = iter(cell.mathematica_outputs)
             for index in range(len(cell.mathematica_outputs) + len(graphics)):
@@ -449,6 +452,9 @@ class CellWidget(QFrame):
         # Syntax highlighting can notify textChanged without changing the source.
         if values == self.input_values:
             return
+        if self.saved_caption is not None:
+            self.cell.mathematica_stale = True
+            self.saved_caption.setText(tr("수정 전 입력의 저장 결과 · 재계산 필요"))
         self.input_values = values
         (self.cell.text, self.cell.operation, self.cell.variable, self.cell.lower,
          self.cell.upper, self.cell.y_lower, self.cell.y_upper) = values
@@ -618,6 +624,7 @@ class NotebookWindow(QMainWindow):
         self.gaps: dict[CellWidget, InsertionPoint] = {}
         self.path: Path | None = None
         self.external_source: Path | None = None
+        self.original_nb: bytes | None = None
         self.dirty = False
         self.formula_renderer = FormulaRenderer(self)
         self.preview_cell: CellWidget | None = None
@@ -1599,6 +1606,7 @@ class NotebookWindow(QMainWindow):
         self.cells.clear()
         self.path, self.dirty = path, False
         self.external_source = None
+        self.original_nb = None
         for cell in cells:
             self.add_cell(cell, mark_dirty=False, focus=False)
         for group in groups:
@@ -1664,16 +1672,19 @@ class NotebookWindow(QMainWindow):
                 return False
             self.reset_document(cells)
             self.external_source = path
+            if extension == ".nb":
+                self.original_nb = report.original
             self.mark_dirty()
             summary = tr("셀 {count}개를 가져왔습니다. 제외 {skipped}개.", count=len(cells), skipped=skipped)
             self.statusBar().showMessage(f"{summary} {output_status}" if output_status else summary, 10000)
             return True
         try:
-            cells, groups = load_document(path)
+            cells, groups, original_nb = read_document(path)
         except (OSError, ValueError) as exc:
             QMessageBox.critical(self, tr("열기 실패"), diagnostic(str(exc), "문서를 열 수 없습니다."))
             return False
         self.reset_document(cells, path, groups)
+        self.original_nb = original_nb
         self.run([index for index, cell in enumerate(cells) if cell.has_saved_result],
                  mark_dirty=False, restoring=True)
         return True
@@ -1739,8 +1750,21 @@ class NotebookWindow(QMainWindow):
                 or (path.exists() and self.external_source.exists() and path.samefile(self.external_source))
             ):
                 raise ValueError(tr("원본 파일은 보존됩니다. 다른 파일 이름을 선택하세요."))
-            encoder = encode_nb if suffix == ".nb" else encode_m
-            data = encoder([widget.cell for widget in self.cells])
+            cells = [widget.cell for widget in self.cells]
+            if suffix == ".nb":
+                data = encode_nb(cells, original=self.original_nb)
+                if self.original_nb and not self.external_source:
+                    if path.exists():
+                        raise ValueError(tr("원본 파일은 보존됩니다. 다른 파일 이름을 선택하세요."))
+                    choice = QMessageBox.warning(
+                        self, tr("Mathematica 원본 포함"),
+                        tr("사본에 표시되지 않은 원본 셀과 동적 코드도 포함됩니다. 신뢰하는 문서만 내보내세요."),
+                        QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Cancel,
+                        QMessageBox.StandardButton.Cancel)
+                    if choice != QMessageBox.StandardButton.Save:
+                        return False
+            else:
+                data = encode_m(cells)
         except (OSError, ValueError) as exc:
             QMessageBox.critical(self, tr("저장 실패"), diagnostic(str(exc), "입력을 확인하세요."))
             return False
@@ -1760,7 +1784,7 @@ class NotebookWindow(QMainWindow):
         groups = [CellGroup(self.cells.index(group.first), self.cells.index(group.last), group.collapsed)
                   for group in self.groups]
         try:
-            data = encode([widget.cell for widget in self.cells], groups)
+            data = encode([widget.cell for widget in self.cells], groups, original_nb=self.original_nb)
         except ValueError as exc:
             QMessageBox.critical(self, tr("저장 실패"), diagnostic(str(exc), "입력을 확인하세요."))
             return False
@@ -1768,7 +1792,8 @@ class NotebookWindow(QMainWindow):
             return False
         self.path, self.dirty = path, False
         self.update_title()
-        self.statusBar().showMessage(tr("노트북 저장 완료"), 5000)
+        notice = "원본 .nb의 숨은 셀과 코드도 .wun 사본에 포함됩니다." if self.original_nb else "노트북 저장 완료"
+        self.statusBar().showMessage(tr(notice), 8000)
         return True
 
     def write_document_bytes(self, path: Path, data: bytes) -> bool:
