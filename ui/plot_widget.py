@@ -79,6 +79,7 @@ class PlotWidget(QWidget):
         self.canvas.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         self.canvas.setAccessibleName({
             "plot2d": tr("2D 함수 그래프"), "plot3d": tr("3D 함수 그래프"),
+            "mesh3d": tr("3D 함수 그래프"),
             "parametric2d": tr("2D 매개변수 곡선"), "parametric3d": tr("3D 매개변수 곡선"),
             "density": tr("밀도 그래프"), "contour": tr("등고선 그래프"),
         }[kind])
@@ -144,7 +145,16 @@ class PlotWidget(QWidget):
         line_options = {"color": LINE_COLORS[style.line_color], "linestyle": style.line_style,
                         "linewidth": style.line_width}
         mappable = None
-        if kind == "parametric3d":
+        if kind == "mesh3d":
+            from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+
+            coordinates = np.column_stack((data.x, data.y, data.z))
+            polygons = [coordinates[list(face)] for face in data.faces]
+            surface = Poly3DCollection(polygons, cmap=style.colormap, linewidths=0)
+            surface.set_array(np.asarray([polygon[:, 2].mean() for polygon in polygons]))
+            self.axes.add_collection3d(surface, autolim=False)
+            self.axes.auto_scale_xyz(data.x, data.y, data.z)
+        elif kind == "parametric3d":
             self.axes.plot(data.x, data.y, data.z, **line_options)
         elif kind in ("plot2d", "parametric2d"):
             if data.curves:

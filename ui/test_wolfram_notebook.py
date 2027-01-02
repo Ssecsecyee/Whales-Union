@@ -4,7 +4,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from notebook import Cell
+from notebook import Cell, encode, load
+from saved_graphic import SavedGraphic, saved_graphic_plot
 from wolfram_notebook import MAX_BYTES, ImportReport, MathematicaSizeLimit, encode_nb, read_nb
 
 
@@ -128,6 +129,110 @@ Notebook[{
         self.assertEqual(planar.lines, (((0, 0), (1, 1)), ((2, 0), (3, 1))))
         self.assertEqual(spatial.lines, (((0, 0, 0), (0, 1, 2)), ((3, 0, 1), (3, 1, 2))))
         self.assertFalse(cell.has_saved_result)
+
+    def test_static_mesh_and_complex_vertices_are_local_and_survive_native_round_trip(self):
+        # Current usage/details (2027-01-02): vertex i denotes point i, counting from 1.
+        # https://reference.wolfram.com/language/ref/GraphicsComplex.html
+        # https://reference.wolfram.com/language/ref/Polygon.html
+        # https://reference.wolfram.com/language/ref/TagBox.html (Usage, display portion only)
+        # https://reference.wolfram.com/language/ref/StyleBox.html (Usage, no custom interpretation)
+        # Only static numeric previews. Actual front-end box encoding is not verified on 11.3.
+        data = b'''Notebook[{
+          Cell["unknown[x]","Input"],
+          Cell[BoxData[Graphics3DBox[GraphicsComplex3DBox[
+            {{0,0,0},{1,0,0},{0,1,1},{1,1,1}},{
+            RGBColor[0,0,1],Opacity[0.5],EdgeForm[None],Specularity[GrayLevel[1],3],
+            StyleBox[GraphicsGroup3DBox[TagBox[{Polygon3DBox[{{1,2,3},{2,4,3}}]},
+                Annotation[#, "opaque"]&]],Lighting->None],
+            Line3DBox[{2,3},VertexColors->None]}]]],"Output"],
+          Cell[BoxData[Graphics3DBox[Polygon3DBox[{{0,0,0},{1,0,0},{1,1,1},{0,1,1}}]]],"Output"],
+          Cell[BoxData[GraphicsBox[GraphicsComplexBox[{{1,2},{3,4}},LineBox[{2,1}]]]],"Output"]
+        }]'''
+        (cell,), report = self.read(data)
+        self.assertEqual(report, ImportReport(0, 3, 0))
+        mesh, surface, planar = cell.mathematica_graphics
+        self.assertEqual(mesh.faces, ((0, 1, 2), (1, 3, 2)))
+        self.assertEqual(mesh.lines, (((1, 0, 0), (0, 1, 1)),))
+        self.assertEqual(surface.faces, ((0, 1, 2, 3),))
+        self.assertEqual(planar.lines, (((3, 4), (1, 2)),))
+        self.assertFalse(cell.has_saved_result)
+        view = saved_graphic_plot(mesh)
+        self.assertTrue(view.spatial)
+        self.assertEqual(view.faces, mesh.faces)
+        self.assertEqual(len(view.layers), 1)
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "surfaces.wun"
+            path.write_bytes(encode([cell]))
+            self.assertEqual(load(path)[0].mathematica_graphics, cell.mathematica_graphics)
+
+    def test_rejects_bad_face_coordinates_indices_and_active_primitives_atomically(self):
+        for face in ("{0,2,3}", "{1,2,4}", "{1,1,2}", "{1,2}", "{1,2,3.0}",
+                     "{{1,2,3},{2,3,Execute[x]}}", "{1,2,3,4,5,6,7,8,9}", "{}"):
+            raw = ('Notebook[{Cell["x","Input"],Cell[BoxData[Graphics3DBox[GraphicsComplex3DBox['
+                   '{{0,0,0},{1,0,0},{0,1,1}},{Line3DBox[{1,2}],Polygon3DBox[' + face + ']}]]],"Output"]}]')
+            with self.subTest(face=face):
+                (cell,), report = self.read(raw.encode())
+                self.assertEqual(report.skipped_outputs, 1)
+                self.assertFalse(cell.mathematica_graphics)
+
+    def test_native_mesh_validates_point_types_legacy_lines_and_index_bounds(self):
+        graph = {"dimension": 3, "lines": [], "vertices": [[0, 0, 0], [1, 0, 0], [1, 1, 1]],
+                 "faces": [[0, 1, 2]], "output_index": 0}
+        self.assertEqual(SavedGraphic.from_dict(graph).faces, ((0, 1, 2),))
+        from saved_graphic import MAX_SAVED_FACES
+        self.assertEqual(len(SavedGraphic.from_dict({**graph, "faces": [[0, 1, 2]] * MAX_SAVED_FACES}).faces),
+                         MAX_SAVED_FACES)
+        with self.assertRaises(ValueError):
+            SavedGraphic.from_dict({**graph, "faces": [[0, 1, 2]] * (MAX_SAVED_FACES + 1)})
+        for change in ({"dimension": 2}, {"faces": [[]]}, {"faces": [[0, True, 2]]}, {"faces": [[-1, 1, 2]]},
+                       {"faces": [[0, 1, 3]]}, {"vertices": None}, {"faces": "123"},
+                       {"vertices": [[0, 0, 0], [1, 0, 0], [1, 1, float("inf")]]}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                SavedGraphic.from_dict({**graph, **change})
+        old = SavedGraphic.from_dict({"dimension": 2, "lines": [[[0, 0], [1, 1]]], "output_index": 0})
+        self.assertFalse(old.faces)
+
+    def test_static_mesh_packed_real_points_and_integer_faces_draw_in_one_view(self):
+        from base64 import b64encode
+        from struct import pack
+        from zlib import compress
+
+        def packed(tag, shape, code, values):
+            raw = tag + pack("<I", len(shape)) + pack("<" + "I" * len(shape), *shape)
+            raw += pack("<" + code * len(values), *values)
+            return 'CompressedData["1:' + b64encode(compress(raw)).decode("ascii") + '"]'
+
+        points = packed(b"!boRe", (4, 3), "d", (0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1, 1))
+        faces = packed(b"!boRn", (2, 3), "i", (1, 2, 3, 2, 4, 3))
+        border = packed(b"!boRn", (4,), "i", (1, 2, 4, 3))
+        expr = (f'GraphicsComplex3DBox[{points},{{Polygon3DBox[{faces}],'
+                f'Line3DBox[{border},VertexColors->None]}}]')
+        data = 'Notebook[{Cell["x","Input"],Cell[BoxData[Graphics3DBox[' + expr + ']],"Output"]}]'
+        (cell,), report = self.read(data.encode())
+        self.assertEqual(report.skipped_outputs, 0)
+        mesh, = cell.mathematica_graphics
+        self.assertEqual(len(mesh.vertices), 4)
+        self.assertEqual(mesh.faces, ((0, 1, 2), (1, 3, 2)))
+        self.assertEqual(mesh.lines[0][2], (1, 1, 1))
+
+        # Render the actual Qt canvas, not just the expression model.
+        import os
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtWidgets import QApplication
+        from plot_widget import PlotWidget
+
+        app = QApplication.instance() or QApplication([])
+        plot = PlotWidget(saved_graphic_plot(mesh))
+        try:
+            plot.canvas.draw()
+            self.assertEqual(len(plot.axes.collections), 1)
+            self.assertEqual(len(plot.axes.lines), 1)
+            self.assertEqual(plot.axes.name, "3d")
+            self.assertEqual(len(plot.axes.collections[0].get_paths()), 2)
+        finally:
+            plot.close()
+            plot.deleteLater()
+            app.processEvents()
 
     def test_static_multiline_respects_combined_point_and_line_budgets(self):
         from saved_graphic import MAX_SAVED_LINES, MAX_SAVED_POINTS

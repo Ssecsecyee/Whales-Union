@@ -147,6 +147,7 @@ class PlotData:
     layers: tuple[PlotData, ...] = ()
     show_all: bool = False
     primary_layer_count: int = 1
+    faces: tuple[tuple[int, ...], ...] = ()
 
     @property
     def plot_kind(self) -> str:
@@ -154,7 +155,7 @@ class PlotData:
 
     @property
     def spatial(self) -> bool:
-        return self.plot_kind in ("plot3d", "parametric3d")
+        return self.plot_kind in ("plot3d", "parametric3d", "mesh3d")
 
     def same_rendered_data(self, other: object) -> bool:
         if not isinstance(other, PlotData):
@@ -164,7 +165,7 @@ class PlotData:
                 or len(self.curves) != len(other.curves)
                 or (self.z is None) != (other.z is None)
                 or self.show_all != other.show_all or len(self.layers) != len(other.layers)
-                or self.primary_layer_count != other.primary_layer_count):
+                or self.primary_layer_count != other.primary_layer_count or self.faces != other.faces):
             return False
         arrays = (self.x, self.y, *self.curves)
         previous = (other.x, other.y, *other.curves)
