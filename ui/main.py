@@ -280,7 +280,10 @@ class CellWidget(QFrame):
                     from plot_widget import PlotWidget
                     from saved_graphic import saved_graphic_plot
 
-                    preview = PlotWidget(saved_graphic_plot(graphics[index]))
+                    graphic = graphics[index]
+                    if graphic.static_snapshot:
+                        saved_layout.addWidget(label(tr("동적 출력의 저장된 정적 미리보기"), "outputCaption"))
+                    preview = PlotWidget(saved_graphic_plot(graphic))
                     preview.setObjectName("mathematicaSavedGraphic")
                     saved_layout.addWidget(preview)
             if cell.mathematica_hidden_outputs:

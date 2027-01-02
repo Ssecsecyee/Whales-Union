@@ -144,6 +144,21 @@ Notebook[{
         self.assertEqual(error.exception.size, size)
         self.assertEqual(error.exception.limit, MAX_BYTES)
 
+    def test_dynamic_output_only_displays_explicit_static_display(self):
+        source = (
+            b'Notebook[{Cell[BoxData["x"],"Input"],'
+            b'Cell[BoxData[DynamicModuleBox[{t=0},InterpretationBox['
+            b'GraphicsBox[LineBox[{{0,0},{1,1}}]],Dynamic[t]],Initialization:>Print[t]]],"Output"],'
+            b'Cell[BoxData[DynamicModuleBox[{t=0},DynamicBox[GraphicsBox[LineBox[{{0,0},{1,1}}]],'
+            b'ImageSizeCache->{100,100}]]],"Output"]}]'
+        )
+        cells, report = self.read(source)
+        self.assertEqual((report.output_cells, report.skipped_outputs), (2, 1))
+        graphic, = cells[0].mathematica_graphics
+        self.assertTrue(graphic.static_snapshot)
+        self.assertEqual(graphic.lines, (((0, 0), (1, 1)),))
+        self.assertEqual(encode_nb(cells, original=report.original), source)
+
     def test_static_line_graphics_preserve_order_without_importing_active_or_encoded_boxes(self):
         data = b'''Notebook[{
           Cell[BoxData["x"],"Input"],

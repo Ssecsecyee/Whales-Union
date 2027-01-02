@@ -132,6 +132,7 @@ _ENGLISH = {
     "외부 형식 파일을 저장했습니다.": "Saved the external-format file.",
     "Mathematica에서 저장된 결과": "Saved result from Mathematica",
     "수정 전 입력의 저장 결과 · 재계산 필요": "Saved before editing · Recalculate to update",
+    "동적 출력의 저장된 정적 미리보기": "Saved static preview of dynamic output",
     "Mathematica 원본 포함": "Includes original Mathematica content",
     "서식이 포함된 설명 셀의 변경은 .wun 사본으로 저장하세요.": "Save edits to formatted text cells in a .wun copy to preserve their formatting.",
     "사본에 표시되지 않은 원본 셀과 동적 코드도 포함됩니다. 신뢰하는 문서만 내보내세요.": "The copy includes hidden original cells and dynamic code. Only export documents you trust.",

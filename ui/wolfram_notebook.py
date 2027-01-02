@@ -146,11 +146,23 @@ class _Syntax:
         box = self.call(span, "BoxData")
         if not box or len(box) != 1:
             return None
-        args = self.call(box[0], "GraphicsBox")
+        display = box[0]
+        static_snapshot = False
+        while True:
+            module = self.call(display, "DynamicModuleBox")
+            interpretation = self.call(display, "InterpretationBox")
+            if module and len(module) >= 2:
+                static_snapshot = True
+                display = module[1]
+            elif interpretation and len(interpretation) >= 2:
+                display = interpretation[0]
+            else:
+                break
+        args = self.call(display, "GraphicsBox")
         dimension = 2
         if not args:
             dimension = 3
-            args = self.call(box[0], "Graphics3DBox")
+            args = self.call(display, "Graphics3DBox")
         if not args:
             return None
 
@@ -227,7 +239,10 @@ class _Syntax:
 
         try:
             visit(args[0])
-            return SavedGraphic(dimension, tuple(lines), vertices=tuple(vertices), faces=tuple(faces))
+            return SavedGraphic(
+                dimension, tuple(lines), vertices=tuple(vertices), faces=tuple(faces),
+                static_snapshot=static_snapshot,
+            )
         except ValueError:
             return None
 

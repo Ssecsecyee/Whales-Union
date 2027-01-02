@@ -19,10 +19,12 @@ class SavedGraphic:
     output_index: int = 0
     vertices: tuple[tuple[float, ...], ...] = ()
     faces: tuple[tuple[int, ...], ...] = ()  # Local zero-based indices; .nb is one-based.
+    static_snapshot: bool = False
 
     def __post_init__(self):
         if (type(self.dimension) is not int or self.dimension not in (2, 3)
-                or type(self.output_index) is not int or self.output_index < 0):
+                or type(self.output_index) is not int or self.output_index < 0
+                or type(self.static_snapshot) is not bool):
             raise ValueError("저장 그래프의 차원이 올바르지 않습니다.")
         if (not (self.lines or self.faces) or len(self.lines) > MAX_SAVED_LINES
                 or len(self.vertices) + sum(map(len, self.lines)) > MAX_SAVED_POINTS):
@@ -55,7 +57,8 @@ class SavedGraphic:
                for table in (vertices, faces)):
             raise ValueError("저장 그래프의 곡면은 배열이어야 합니다.")
         return cls(record["dimension"], tuple(tuple(tuple(point) for point in line) for line in raw),
-                   record["output_index"], tuple(map(tuple, vertices)), tuple(map(tuple, faces)))
+                   record["output_index"], tuple(map(tuple, vertices)), tuple(map(tuple, faces)),
+                   record.get("static_snapshot", False))
 
 
 def saved_graphic_plot(graphic: SavedGraphic):
